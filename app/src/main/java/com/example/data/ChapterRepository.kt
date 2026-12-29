@@ -94,10 +94,12 @@ class ChapterRepository(
         )
     }
 
-    fun observeMeetingCodesForAdmin(uid: String): Flow<Map<String, String>> = flow {
+    /** All codes for admins; a domain lead passes [leadDomain] and gets their own domain's. */
+    fun observeMeetingCodes(uid: String, leadDomain: String?): Flow<Map<String, String>> = flow {
         val path = "meeting_codes"
+        val codes = db.collection(path)
         emitAll(
-            db.collection(path)
+            (if (leadDomain == null) codes else codes.whereEqualTo("domain", leadDomain))
                 .snapshots()
                 .map { snap -> snap.documents.associate { it.id to it.getString("code").orEmpty() } }
                 .logStreamErrors(OperationType.LIST, path, uid)
@@ -257,7 +259,11 @@ class ChapterRepository(
     // ------------------------------------------------------------------
     // First-login profile bootstrap (respects RBAC rules)
     // ------------------------------------------------------------------
-    suspend fun ensureMemberProfile(user: FirebaseUser): Result<Unit> = runCatchingMutation(
+    /**
+     * Creates the profile only when [requestToJoin] is set: people who just want to register for an
+     * event should not turn up as join requests.
+     */
+    suspend fun ensureMemberProfile(user: FirebaseUser, requestToJoin: Boolean): Result<Unit> = runCatchingMutation(
         OperationType.WRITE,
         "members/${user.uid}"
     ) {
@@ -269,6 +275,13 @@ class ChapterRepository(
 
         if (snap.exists() && !isBootAdmin &&
             enumFromRaw(snap.getString("status"), MemberStatus.ACTIVE) == MemberStatus.REMOVED
+        ) {
+            return@runCatchingMutation
+        }
+
+        // Admins always get a profile, even if they were made admin before joining.
+        if (!snap.exists() && !isBootAdmin && !requestToJoin &&
+            !db.collection("admins").document(uid).get().await().exists()
         ) {
             return@runCatchingMutation
         }
@@ -331,7 +344,8 @@ class ChapterRepository(
         discordHandle: String,
         skills: List<String>,
         phone: String,
-        email: String
+        email: String,
+        alumniNote: String
     ): Result<Unit> = runCatchingMutation(OperationType.UPDATE, "members/${auth.currentUser?.uid}") {
         val uid = requireUserId()
         val cleanName = displayName.trim().take(80)
@@ -348,6 +362,7 @@ class ChapterRepository(
                 "linkedinUrl" to linkedinUrl.trim().take(240),
                 "discordHandle" to discordHandle.trim().take(80),
                 "skills" to cleanSkills,
+                "alumniNote" to alumniNote.trim().take(120),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
         ).await()
@@ -379,7 +394,8 @@ class ChapterRepository(
         discordHandle: String,
         skills: List<String>,
         email: String,
-        phone: String
+        phone: String,
+        leadDomain: String
     ): Result<Unit> = runCatchingMutation(OperationType.WRITE, "members/${existingId ?: "new"}") {
         requireUserId()
         val cleanName = displayName.trim().take(80)
@@ -407,6 +423,7 @@ class ChapterRepository(
                     "discordHandle" to discordHandle.trim().take(80),
                     "photoUrl" to "",
                     "skills" to cleanSkills,
+                    "leadDomain" to leadDomain,
                     "status" to status.name,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
@@ -426,6 +443,7 @@ class ChapterRepository(
                     "linkedinUrl" to linkedinUrl.trim().take(240),
                     "discordHandle" to discordHandle.trim().take(80),
                     "skills" to cleanSkills,
+                    "leadDomain" to leadDomain,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
@@ -546,7 +564,19 @@ class ChapterRepository(
                     )
                 }
             }
-        commitInChunks(moves + assignments + ledEvents)
+        val sharedProjects = db.collection("projects")
+            .whereArrayContains("collaboratorUids", rosterId).get(Source.SERVER).await()
+            .documents.map<DocumentSnapshot, (WriteBatch) -> Unit> { doc ->
+                { batch ->
+                    val uids = (doc.get("collaboratorUids") as? List<*>).orEmpty()
+                        .map { if (it == rosterId) memberId else it }
+                    batch.update(
+                        doc.reference,
+                        mapOf("collaboratorUids" to uids.distinct(), "updatedAt" to doc.get("updatedAt"))
+                    )
+                }
+            }
+        commitInChunks(moves + assignments + ledEvents + sharedProjects)
 
         val rosterPhone = contacts.document(rosterId).get(Source.SERVER).await().getString("phone").orEmpty()
         val loginContact = contacts.document(memberId).get(Source.SERVER).await()
@@ -603,6 +633,8 @@ class ChapterRepository(
                     "discordHandle" to "",
                     "photoUrl" to "",
                     "skills" to emptyList<String>(),
+                    "leadDomain" to "",
+                    "alumniNote" to "",
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             )
@@ -623,7 +655,9 @@ class ChapterRepository(
         venue: String,
         type: MeetingType,
         checkInCode: String,
-        status: MeetingStatus
+        status: MeetingStatus,
+        startsAt: Timestamp?,
+        domain: String
     ): Result<Unit> = runCatchingMutation(OperationType.WRITE, "meetings/${existingId ?: "new"}") {
         val uid = requireUserId()
         val cleanTitle = title.trim().take(100)
@@ -642,6 +676,8 @@ class ChapterRepository(
             "title" to cleanTitle,
             "agenda" to agenda.trim().take(500),
             "meetingDateLabel" to cleanDate,
+            "startsAt" to startsAt,
+            "domain" to domain,
             "venue" to cleanVenue,
             "meetingType" to type.name,
             "status" to status.name,
@@ -660,15 +696,15 @@ class ChapterRepository(
         } else {
             batch.update(meetingRef, fields + (LEGACY_CODE_FIELD to FieldValue.delete()))
         }
-        batch.setMeetingCode(meetingRef.id, cleanCode)
+        batch.setMeetingCode(meetingRef.id, cleanCode, domain)
         batch.commit().await()
     }
 
     /** Codes live in their own admin-only collection: every member can read /meetings. */
-    private fun WriteBatch.setMeetingCode(meetingId: String, code: String) {
+    private fun WriteBatch.setMeetingCode(meetingId: String, code: String, domain: String) {
         set(
             db.collection("meeting_codes").document(meetingId),
-            mapOf("code" to code, "updatedAt" to FieldValue.serverTimestamp())
+            mapOf("code" to code, "previousCode" to "", "domain" to domain, "updatedAt" to FieldValue.serverTimestamp())
         )
     }
 
@@ -694,11 +730,55 @@ class ChapterRepository(
                                 )
                             )
                         }
-                        if (doc.id !in withCode) batch.setMeetingCode(doc.id, generateCheckInCode())
+                        if (doc.id !in withCode) {
+                            batch.setMeetingCode(doc.id, generateCheckInCode(), doc.getString("domain").orEmpty())
+                        }
                     }
                 }
             commitInChunks(writes)
         }
+
+    /**
+     * Replaces the code shown as a QR. The old one keeps working until the next change, so a scan
+     * made just before is still accepted. Returns without changes if another organiser's phone
+     * rotated it moments ago.
+     */
+    suspend fun rotateMeetingCode(meeting: Meeting): Result<Unit> =
+        runCatchingMutation(OperationType.UPDATE, "meeting_codes/${meeting.id}") {
+            requireUserId()
+            val ref = db.collection("meeting_codes").document(meeting.id)
+            val next = generateCheckInCode()
+            db.runTransaction { tx ->
+                val snap = tx.get(ref)
+                val ageSeconds = Timestamp.now().seconds - (snap.getTimestamp("updatedAt")?.seconds ?: 0L)
+                if (ageSeconds !in 0L until CODE_ROTATION_SECONDS - 5) {
+                    tx.set(
+                        ref,
+                        mapOf(
+                            "code" to next,
+                            "previousCode" to snap.getString("code").orEmpty(),
+                            "domain" to meeting.domain,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+                null
+            }.await()
+        }
+
+    /** Best effort: the action has already been saved, so a failed log entry is not shown as an error. */
+    suspend fun logActivity(actorName: String, action: String) {
+        runCatchingMutation(OperationType.CREATE, "activity_log") {
+            db.collection("activity_log").document().set(
+                mapOf(
+                    "actorUid" to requireUserId(),
+                    "actorName" to actorName.trim().take(80).ifBlank { "Geek Member" },
+                    "action" to action.take(300),
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+        }
+    }
 
     suspend fun updateMeetingStatus(meetingId: String, status: MeetingStatus): Result<Unit> =
         runCatchingMutation(OperationType.UPDATE, "meetings/$meetingId") {
@@ -826,7 +906,9 @@ class ChapterRepository(
         status: EventStatus,
         leadUid: String,
         leadName: String,
-        progressPercent: Int
+        progressPercent: Int,
+        startsAt: Timestamp?,
+        registrationOpen: Boolean
     ): Result<Unit> = runCatchingMutation(OperationType.WRITE, "events/${existingId ?: "new"}") {
         val uid = requireUserId()
         val cleanTitle = title.trim().take(100)
@@ -843,6 +925,8 @@ class ChapterRepository(
                     "subtitle" to subtitle.trim().take(120),
                     "description" to cleanDesc,
                     "eventDateLabel" to dateLabel.trim().take(60).ifBlank { "TBD" },
+                    "startsAt" to startsAt,
+                    "registrationOpen" to registrationOpen,
                     "venue" to venue.trim().take(100).ifBlank { "BVIMR Campus" },
                     "eventType" to type.name,
                     "status" to status.name,
@@ -861,6 +945,8 @@ class ChapterRepository(
                     "subtitle" to subtitle.trim().take(120),
                     "description" to cleanDesc,
                     "eventDateLabel" to dateLabel.trim().take(60).ifBlank { "TBD" },
+                    "startsAt" to startsAt,
+                    "registrationOpen" to registrationOpen,
                     "venue" to venue.trim().take(100).ifBlank { "BVIMR Campus" },
                     "eventType" to type.name,
                     "status" to status.name,
@@ -885,7 +971,9 @@ class ChapterRepository(
         member: MemberProfile,
         roleTitle: String,
         taskDescription: String,
-        status: ContributionStatus
+        status: ContributionStatus,
+        domain: String,
+        dueAt: Timestamp?
     ): Result<Unit> = runCatchingMutation(OperationType.WRITE, "event_assignments/${existingId ?: "new"}") {
         val uid = requireUserId()
         val cleanRole = roleTitle.trim().take(80)
@@ -903,6 +991,8 @@ class ChapterRepository(
                     "memberName" to member.displayName.take(80),
                     "roleTitle" to cleanRole,
                     "taskDescription" to cleanTask,
+                    "domain" to domain,
+                    "dueAt" to dueAt,
                     "contributionStatus" to status.name,
                     "assignedByUid" to uid,
                     "createdAt" to FieldValue.serverTimestamp(),
@@ -917,6 +1007,8 @@ class ChapterRepository(
                     "memberName" to member.displayName.take(80),
                     "roleTitle" to cleanRole,
                     "taskDescription" to cleanTask,
+                    "domain" to domain,
+                    "dueAt" to dueAt,
                     "contributionStatus" to status.name,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
@@ -960,7 +1052,10 @@ class ChapterRepository(
         demoUrl: String,
         status: ProjectStatus,
         featured: Boolean,
-        isAdmin: Boolean
+        isAdmin: Boolean,
+        collaboratorUids: List<String>,
+        lookingForTeammates: Boolean,
+        teammateNote: String
     ): Result<Unit> = runCatchingMutation(OperationType.WRITE, "projects/${existingId ?: "new"}") {
         val uid = requireUserId()
         val cleanTitle = title.trim().take(90)
@@ -980,6 +1075,9 @@ class ChapterRepository(
                     "techStack" to cleanStack,
                     "repoUrl" to repoUrl.trim().take(240),
                     "demoUrl" to demoUrl.trim().take(240),
+                    "collaboratorUids" to collaboratorUids.distinct().take(8),
+                    "lookingForTeammates" to lookingForTeammates,
+                    "teammateNote" to teammateNote.trim().take(200),
                     "status" to status.name,
                     "featured" to if (isAdmin) featured else false,
                     "createdAt" to FieldValue.serverTimestamp(),
@@ -993,6 +1091,9 @@ class ChapterRepository(
                 "techStack" to cleanStack,
                 "repoUrl" to repoUrl.trim().take(240),
                 "demoUrl" to demoUrl.trim().take(240),
+                "collaboratorUids" to collaboratorUids.distinct().take(8),
+                "lookingForTeammates" to lookingForTeammates,
+                "teammateNote" to teammateNote.trim().take(200),
                 "status" to status.name,
                 "updatedAt" to FieldValue.serverTimestamp()
             )
@@ -1092,7 +1193,7 @@ class ChapterRepository(
                 )
             )
 
-            batch.setMeetingCode(mtgRef.id, generateCheckInCode())
+            batch.setMeetingCode(mtgRef.id, generateCheckInCode(), "")
 
             val eventRef = db.collection("events").document("starter_hackathon")
             batch.set(
@@ -1163,6 +1264,7 @@ class ChapterRepository(
     }
 
     companion object {
+        const val CODE_ROTATION_SECONDS = 30L
         private const val LEGACY_CODE_FIELD = "checkInCode"
 
         // No 0/O or 1/I: people copy these off a projector.

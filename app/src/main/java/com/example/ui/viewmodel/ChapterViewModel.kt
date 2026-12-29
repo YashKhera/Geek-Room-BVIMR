@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.AttendanceRecord
 import com.example.data.AttendanceStatus
+import com.example.data.AttendanceSummary
 import com.example.data.ChapterDomain
 import com.example.data.ChapterEvent
 import com.example.data.ChapterRepository
@@ -26,8 +27,10 @@ import com.example.data.ProjectStatus
 import com.example.data.ResourceCategory
 import com.example.data.OwnProfile
 import com.example.data.UiState
+import com.example.data.attendanceSummaries
 import com.example.data.buildMemberReview
 import com.example.data.friendlyFirestoreMessage
+import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
@@ -71,6 +74,9 @@ sealed interface AccessState {
     data object Loading : AccessState
     data object Approved : AccessState
     data object Pending : AccessState
+
+    /** Signed in without asking to join, for example to register for an event. */
+    data object Guest : AccessState
     data object Removed : AccessState
     data class Error(val message: String) : AccessState
 }
@@ -108,11 +114,11 @@ class ChapterViewModel(
 
     private val profileSetup = MutableStateFlow<ProfileSetup>(ProfileSetup.Running)
 
-    fun setUpProfile() {
+    fun setUpProfile(requestToJoin: Boolean = false) {
         val user = firebaseUser ?: return
         profileSetup.value = ProfileSetup.Running
         viewModelScope.launch {
-            repository.ensureMemberProfile(user)
+            repository.ensureMemberProfile(user, requestToJoin)
                 .onSuccess { profileSetup.value = ProfileSetup.Done }
                 .onFailure { error ->
                     profileSetup.value =
@@ -139,6 +145,7 @@ class ChapterViewModel(
                 else -> AccessState.Pending
             }
             setup is ProfileSetup.Failed -> AccessState.Error(setup.message)
+            setup is ProfileSetup.Done && own.profile == null -> AccessState.Guest
             else -> AccessState.Loading
         }
     }.stateIn(
@@ -209,22 +216,6 @@ class ChapterViewModel(
             initialValue = emptyMap()
         )
 
-    /** Check-in codes by meeting ID. Always empty for non-admins, who may not read them. */
-    val meetingCodes: StateFlow<Map<String, String>> = isAdmin
-        .flatMapLatest { admin ->
-            if (!admin) flowOf(emptyMap())
-            else repository.observeMeetingCodesForAdmin(currentUserId)
-                .catch { error ->
-                    if (error.isPlainCancellation()) throw error
-                    emit(emptyMap())
-                }
-        }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
-            initialValue = emptyMap()
-        )
-
     val memberReview: StateFlow<MemberReview> = combine(allMembersState, adminContactsMap) { state, contacts ->
         buildMemberReview((state as? UiState.Success)?.data.orEmpty(), contacts)
     }.stateIn(
@@ -261,6 +252,35 @@ class ChapterViewModel(
             initialValue = null
         )
 
+    /** Domain this user leads, or blank. */
+    val leadDomain: StateFlow<String> = currentMember
+        .map { member -> member?.leadDomain?.takeIf { member.statusEnum == MemberStatus.ACTIVE }.orEmpty() }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
+            initialValue = ""
+        )
+
+    /** Check-in codes by meeting ID: all for admins, their own domain's for leads, none for others. */
+    val meetingCodes: StateFlow<Map<String, String>> = combine(isAdmin, leadDomain) { admin, domain ->
+        when {
+            admin -> repository.observeMeetingCodes(currentUserId, leadDomain = null)
+            domain.isNotBlank() -> repository.observeMeetingCodes(currentUserId, domain)
+            else -> flowOf(emptyMap())
+        }
+    }
+        .flatMapLatest { codes ->
+            codes.catch { error ->
+                if (error.isPlainCancellation()) throw error
+                emit(emptyMap())
+            }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
+            initialValue = emptyMap()
+        )
+
     val dashboardStats: StateFlow<ChapterDashboardStats> = combine(
         membersState,
         meetingsState,
@@ -275,20 +295,9 @@ class ChapterViewModel(
         val projects = (projState as? UiState.Success)?.data.orEmpty()
 
         val activeMembers = members.filter { it.statusEnum == MemberStatus.ACTIVE }
-        val presentish = attendance.count {
-            it.statusEnum == AttendanceStatus.PRESENT || it.statusEnum == AttendanceStatus.LATE
-        }
-        val overallPct = if (attendance.isNotEmpty()) {
-            ((presentish * 100f) / attendance.size).toInt().coerceIn(0, 100)
-        } else 0
-
-        val myPresent = attendance.count {
-            it.memberUid == currentUserId &&
-                (it.statusEnum == AttendanceStatus.PRESENT || it.statusEnum == AttendanceStatus.LATE)
-        }
-        val myPct = if (meetings.isNotEmpty()) {
-            ((myPresent * 100f) / meetings.size).toInt().coerceIn(0, 100)
-        } else 0
+        val summaries = attendanceSummaries(activeMembers, meetings, attendance)
+        val overallPct = summaries.values.fold(AttendanceSummary()) { sum, next -> sum + next }.percent ?: 0
+        val myPct = summaries[currentUserId]?.percent ?: 0
 
         ChapterDashboardStats(
             totalMembers = members.size,
@@ -334,13 +343,21 @@ class ChapterViewModel(
                 initialValue = UiState.Loading
             )
 
-    private fun launchMutation(successText: String, block: suspend () -> Result<Unit>) {
+    private fun memberName(id: String): String =
+        (allMembersState.value as? UiState.Success)?.data?.firstOrNull { it.id == id }?.displayName ?: "a member"
+
+    private fun meetingTitle(id: String): String =
+        (meetingsState.value as? UiState.Success)?.data?.firstOrNull { it.id == id }?.title ?: "a meeting"
+
+    /** [log] is what the admin activity log records once the change is saved. */
+    private fun launchMutation(successText: String, log: String? = null, block: suspend () -> Result<Unit>) {
         viewModelScope.launch {
             _busy.value = true
             try {
                 val res = block()
                 res.onSuccess {
                     _feedback.emit(FeedbackMessage(successText, isError = false))
+                    if (log != null) repository.logActivity(currentMember.value?.displayName.orEmpty(), log)
                 }.onFailure { err ->
                     _feedback.emit(
                         FeedbackMessage(
@@ -369,12 +386,13 @@ class ChapterViewModel(
         skillsText: String,
         phone: String,
         email: String,
+        alumniNote: String,
         onDone: () -> Unit = {}
     ) {
         val skills = skillsText.split(",").map { it.trim() }.filter { it.isNotEmpty() }
         launchMutation("Profile saved!") {
             repository.updateOwnProfile(
-                displayName, domain, yearBranch, bio, githubUrl, linkedinUrl, discordHandle, skills, phone, email
+                displayName, domain, yearBranch, bio, githubUrl, linkedinUrl, discordHandle, skills, phone, email, alumniNote
             ).also { if (it.isSuccess) onDone() }
         }
     }
@@ -394,28 +412,36 @@ class ChapterViewModel(
         skillsText: String,
         email: String,
         phone: String,
+        leadDomain: String,
         onDone: () -> Unit = {}
     ) {
         val skills = skillsText.split(",").map { it.trim() }.filter { it.isNotEmpty() }
-        launchMutation(if (existingId.isNullOrBlank()) "Member added to roster." else "Member updated.") {
+        launchMutation(
+            if (existingId.isNullOrBlank()) "Member added to roster." else "Member updated.",
+            log = "${if (existingId.isNullOrBlank()) "Added" else "Edited"} member $displayName (${tier.label}, $chapterRole)"
+        ) {
             repository.saveMemberByAdmin(
                 existingId, displayName, tier, chapterRole, domain, status,
-                yearBranch, bio, githubUrl, linkedinUrl, discordHandle, skills, email, phone
+                yearBranch, bio, githubUrl, linkedinUrl, discordHandle, skills, email, phone, leadDomain
             ).also { if (it.isSuccess) onDone() }
         }
     }
 
-    fun removeMember(memberId: String) = launchMutation("Member removed.") {
+    fun removeMember(memberId: String) = launchMutation("Member removed.", log = "Removed ${memberName(memberId)}") {
         repository.removeMember(memberId)
     }
 
     /** Approves a join request or restores a removed member, linking a roster entry if given. */
-    fun approveMember(memberId: String, rosterId: String? = null) = launchMutation("Member approved!") {
+    fun approveMember(memberId: String, rosterId: String? = null) = launchMutation(
+        "Member approved!", log = "Approved ${memberName(memberId)}"
+    ) {
         if (rosterId == null) repository.approveMember(memberId)
         else repository.linkRosterEntry(rosterId, memberId)
     }
 
-    fun linkRosterEntry(rosterId: String, memberId: String) = launchMutation("Profiles linked!") {
+    fun linkRosterEntry(rosterId: String, memberId: String) = launchMutation(
+        "Profiles linked!", log = "Linked a roster entry to ${memberName(memberId)}"
+    ) {
         repository.linkRosterEntry(rosterId, memberId)
     }
 
@@ -428,19 +454,35 @@ class ChapterViewModel(
         type: MeetingType,
         checkInCode: String,
         status: MeetingStatus,
+        startsAt: Timestamp?,
+        domain: String,
         onDone: () -> Unit = {}
-    ) = launchMutation(if (existingId.isNullOrBlank()) "Meeting scheduled!" else "Meeting updated!") {
-        repository.saveMeeting(existingId, title, agenda, dateLabel, venue, type, checkInCode, status)
+    ) = launchMutation(
+        if (existingId.isNullOrBlank()) "Meeting scheduled!" else "Meeting updated!",
+        log = "${if (existingId.isNullOrBlank()) "Scheduled" else "Edited"} meeting $title"
+    ) {
+        repository.saveMeeting(existingId, title, agenda, dateLabel, venue, type, checkInCode, status, startsAt, domain)
             .also { if (it.isSuccess) onDone() }
     }
 
     fun updateMeetingStatus(meetingId: String, status: MeetingStatus) =
-        launchMutation("Meeting is now ${status.label}.") {
+        launchMutation(
+            "Meeting is now ${status.label}.", log = "Set ${meetingTitle(meetingId)} to ${status.label}"
+        ) {
             repository.updateMeetingStatus(meetingId, status)
         }
 
-    fun deleteMeeting(meetingId: String) = launchMutation("Meeting deleted.") {
+    fun deleteMeeting(meetingId: String) = launchMutation(
+        "Meeting deleted.", log = "Deleted meeting ${meetingTitle(meetingId)}"
+    ) {
         repository.deleteMeeting(meetingId)
+    }
+
+    /** Quiet unless it fails: this runs every half minute while the QR is on screen. */
+    suspend fun rotateMeetingCode(meeting: Meeting) {
+        repository.rotateMeetingCode(meeting).onFailure { error ->
+            _feedback.emit(FeedbackMessage(friendlyFirestoreMessage(error, "Could not refresh the code."), isError = true))
+        }
     }
 
     fun checkInWithCode(meeting: Meeting, enteredCode: String, onDone: () -> Unit = {}) {
@@ -456,7 +498,10 @@ class ChapterViewModel(
     }
 
     fun markAttendanceByAdmin(meeting: Meeting, member: MemberProfile, status: AttendanceStatus) =
-        launchMutation("${member.displayName} marked ${status.label}.") {
+        launchMutation(
+            "${member.displayName} marked ${status.label}.",
+            log = "Marked ${member.displayName} ${status.label} at ${meeting.title}"
+        ) {
             repository.markAttendanceByAdmin(meeting, member, status)
         }
 
@@ -472,15 +517,20 @@ class ChapterViewModel(
         leadUid: String,
         leadName: String,
         progressPercent: Int,
+        startsAt: Timestamp?,
+        registrationOpen: Boolean,
         onDone: () -> Unit = {}
-    ) = launchMutation(if (existingId.isNullOrBlank()) "Event created!" else "Event updated!") {
+    ) = launchMutation(
+        if (existingId.isNullOrBlank()) "Event created!" else "Event updated!",
+        log = "${if (existingId.isNullOrBlank()) "Created" else "Edited"} event $title"
+    ) {
         repository.saveEvent(
             existingId, title, subtitle, description, dateLabel, venue,
-            type, status, leadUid, leadName, progressPercent
+            type, status, leadUid, leadName, progressPercent, startsAt, registrationOpen
         ).also { if (it.isSuccess) onDone() }
     }
 
-    fun deleteEvent(eventId: String) = launchMutation("Event deleted.") {
+    fun deleteEvent(eventId: String) = launchMutation("Event deleted.", log = "Deleted an event") {
         repository.deleteEvent(eventId)
     }
 
@@ -491,9 +541,14 @@ class ChapterViewModel(
         roleTitle: String,
         taskDescription: String,
         status: ContributionStatus,
+        domain: String,
+        dueAt: Timestamp?,
         onDone: () -> Unit = {}
-    ) = launchMutation(if (existingId.isNullOrBlank()) "Role mapped to ${member.displayName}!" else "Role mapping updated!") {
-        repository.saveAssignment(existingId, event, member, roleTitle, taskDescription, status)
+    ) = launchMutation(
+        if (existingId.isNullOrBlank()) "Role mapped to ${member.displayName}!" else "Role mapping updated!",
+        log = "Gave ${member.displayName} the role $roleTitle for ${event.title}"
+    ) {
+        repository.saveAssignment(existingId, event, member, roleTitle, taskDescription, status, domain, dueAt)
             .also { if (it.isSuccess) onDone() }
     }
 
@@ -507,7 +562,7 @@ class ChapterViewModel(
             .also { if (it.isSuccess) onDone() }
     }
 
-    fun deleteAssignment(assignmentId: String) = launchMutation("Role mapping removed.") {
+    fun deleteAssignment(assignmentId: String) = launchMutation("Role mapping removed.", log = "Removed an event role") {
         repository.deleteAssignment(assignmentId)
     }
 
@@ -520,6 +575,9 @@ class ChapterViewModel(
         demoUrl: String,
         status: ProjectStatus,
         featured: Boolean,
+        collaboratorUids: List<String>,
+        lookingForTeammates: Boolean,
+        teammateNote: String,
         onDone: () -> Unit = {}
     ) {
         val ownerName = currentMember.value?.displayName
@@ -528,7 +586,8 @@ class ChapterViewModel(
         val stack = techStackText.split(",").map { it.trim() }.filter { it.isNotEmpty() }
         launchMutation(if (existingId.isNullOrBlank()) "Project published!" else "Project updated!") {
             repository.saveProject(
-                existingId, ownerName, title, summary, stack, repoUrl, demoUrl, status, featured, isAdmin.value
+                existingId, ownerName, title, summary, stack, repoUrl, demoUrl, status, featured, isAdmin.value,
+                collaboratorUids, lookingForTeammates, teammateNote
             ).also { if (it.isSuccess) onDone() }
         }
     }
@@ -550,12 +609,15 @@ class ChapterViewModel(
         url: String,
         summary: String,
         onDone: () -> Unit = {}
-    ) = launchMutation(if (existingId.isNullOrBlank()) "Resource added!" else "Resource updated!") {
+    ) = launchMutation(
+        if (existingId.isNullOrBlank()) "Resource added!" else "Resource updated!",
+        log = "${if (existingId.isNullOrBlank()) "Added" else "Edited"} resource $title"
+    ) {
         repository.saveResource(existingId, title, category, url, summary)
             .also { if (it.isSuccess) onDone() }
     }
 
-    fun deleteResource(resourceId: String) = launchMutation("Resource deleted.") {
+    fun deleteResource(resourceId: String) = launchMutation("Resource deleted.", log = "Deleted a resource") {
         repository.deleteResource(resourceId)
     }
 

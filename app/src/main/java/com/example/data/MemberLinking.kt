@@ -72,6 +72,7 @@ fun mergedProfileFields(roster: MemberProfile, login: MemberProfile): Map<String
         "tier" to position.tierEnum.name,
         "chapterRole" to position.chapterRole,
         "domain" to position.domainEnum.name,
+        "leadDomain" to position.leadDomain,
         "status" to status.name,
         "yearBranch" to login.yearBranch.ifBlank { roster.yearBranch },
         "bio" to login.bio.ifBlank { roster.bio },

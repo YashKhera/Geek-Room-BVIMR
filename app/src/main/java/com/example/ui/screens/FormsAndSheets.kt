@@ -33,6 +33,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.ChapterDomain
@@ -53,9 +55,17 @@ import com.example.data.MemberStatus
 import com.example.data.MemberTier
 import com.example.data.ProjectStatus
 import com.example.data.ResourceCategory
+import com.example.data.QrPayload
+import com.example.data.parseQr
+import com.example.ui.components.DateTimeField
+import com.example.ui.components.DomainChips
+import com.example.ui.components.MemberMultiPicker
+import com.example.ui.components.formatWhen
+import com.example.ui.components.scanQr
 import com.example.ui.theme.GeekOrange
 import com.example.ui.theme.GeekTeal
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.google.firebase.Timestamp
 
 @Composable
 fun CheckInCodeDialog(
@@ -64,6 +74,8 @@ fun CheckInCodeDialog(
     onSubmit: (String) -> Unit
 ) {
     var code by remember { mutableStateOf("") }
+    var scanError by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Check In · ${meeting.title}") },
@@ -84,6 +96,18 @@ fun CheckInCodeDialog(
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
+                OutlinedButton(
+                    onClick = {
+                        scanError = null
+                        scanQr(context, onError = { scanError = it }) { scanned ->
+                            val checkIn = parseQr(scanned) as? QrPayload.CheckIn
+                            if (checkIn?.meetingId == meeting.id) onSubmit(checkIn.code)
+                            else scanError = "That QR is not for this meeting."
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Scan QR instead") }
+                scanError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             }
         },
         confirmButton = {
@@ -108,7 +132,7 @@ fun ProfileEditSheet(
     contact: MemberContact?,
     fallbackEmail: String,
     onDismiss: () -> Unit,
-    onSave: (String, ChapterDomain, String, String, String, String, String, String, String, String) -> Unit
+    onSave: (String, ChapterDomain, String, String, String, String, String, String, String, String, String) -> Unit
 ) {
     var name by remember { mutableStateOf(member?.displayName.orEmpty()) }
     var domain by remember { mutableStateOf(member?.domainEnum ?: ChapterDomain.WEB_DEV) }
@@ -119,6 +143,7 @@ fun ProfileEditSheet(
     var discord by remember { mutableStateOf(member?.discordHandle.orEmpty()) }
     var skills by remember { mutableStateOf(member?.skills?.joinToString(", ").orEmpty()) }
     var phone by remember { mutableStateOf(contact?.phone.orEmpty()) }
+    var alumniNote by remember { mutableStateOf(member?.alumniNote.orEmpty()) }
     var email by remember { mutableStateOf(contact?.email?.ifBlank { fallbackEmail } ?: fallbackEmail) }
 
     ModalBottomSheet(
@@ -148,8 +173,11 @@ fun ProfileEditSheet(
             OutlinedTextField(value = discord, onValueChange = { discord = it }, label = { Text("Discord / Social Handle") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
             OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text("Email (Private)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
             OutlinedTextField(value = phone, onValueChange = { phone = it }, label = { Text("Phone (Private)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            if (member?.statusEnum == MemberStatus.ALUMNI) {
+                OutlinedTextField(value = alumniNote, onValueChange = { alumniNote = it.take(120) }, label = { Text("What do you do now? (e.g. SDE at Example)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            }
             Button(
-                onClick = { onSave(name, domain, yearBranch, bio, github, linkedin, discord, skills, phone, email) },
+                onClick = { onSave(name, domain, yearBranch, bio, github, linkedin, discord, skills, phone, email, alumniNote) },
                 enabled = name.trim().length >= 2,
                 colors = ButtonDefaults.buttonColors(containerColor = GeekTeal, contentColor = Color(0xFF041D21)),
                 modifier = Modifier.fillMaxWidth().height(50.dp)
@@ -165,7 +193,7 @@ fun AdminMemberFormSheet(
     existing: MemberProfile?,
     existingContact: MemberContact?,
     onDismiss: () -> Unit,
-    onSave: (String?, String, MemberTier, String, ChapterDomain, MemberStatus, String, String, String, String, String, String, String, String) -> Unit
+    onSave: (String?, String, MemberTier, String, ChapterDomain, MemberStatus, String, String, String, String, String, String, String, String, String) -> Unit
 ) {
     var name by remember { mutableStateOf(existing?.displayName.orEmpty()) }
     var tier by remember { mutableStateOf(existing?.tierEnum ?: MemberTier.CREW) }
@@ -180,6 +208,7 @@ fun AdminMemberFormSheet(
     var skills by remember { mutableStateOf(existing?.skills?.joinToString(", ").orEmpty()) }
     var email by remember { mutableStateOf(existingContact?.email.orEmpty()) }
     var phone by remember { mutableStateOf(existingContact?.phone.orEmpty()) }
+    var leadDomain by remember { mutableStateOf(existing?.leadDomain.orEmpty()) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -213,6 +242,10 @@ fun AdminMemberFormSheet(
                     FilterChip(selected = status == s, onClick = { status = s }, label = { Text(s.label) })
                 }
             }
+            DomainChips(
+                "Domain lead (runs this domain's meetings and tasks)",
+                listOf("") + ChapterDomain.entries.map { it.name }, leadDomain, blankLabel = "Not a lead"
+            ) { leadDomain = it }
             OutlinedTextField(value = yearBranch, onValueChange = { yearBranch = it }, label = { Text("Year & Branch") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
             OutlinedTextField(value = bio, onValueChange = { bio = it }, label = { Text("Bio") }, modifier = Modifier.fillMaxWidth(), maxLines = 2)
             OutlinedTextField(value = skills, onValueChange = { skills = it }, label = { Text("Skills (comma-separated)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
@@ -223,7 +256,7 @@ fun AdminMemberFormSheet(
             OutlinedTextField(value = linkedin, onValueChange = { linkedin = it }, label = { Text("LinkedIn URL") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
             Button(
                 onClick = {
-                    onSave(existing?.id, name, tier, role, domain, status, yearBranch, bio, github, linkedin, discord, skills, email, phone)
+                    onSave(existing?.id, name, tier, role, domain, status, yearBranch, bio, github, linkedin, discord, skills, email, phone, leadDomain)
                 },
                 enabled = name.trim().length >= 2 && role.trim().length >= 2,
                 colors = ButtonDefaults.buttonColors(containerColor = GeekOrange, contentColor = Color(0xFF280E00)),
@@ -239,16 +272,20 @@ fun AdminMemberFormSheet(
 fun MeetingFormSheet(
     existing: Meeting?,
     existingCode: String?,
+    allowedDomains: List<String>,
     onDismiss: () -> Unit,
-    onSave: (String?, String, String, String, String, MeetingType, String, MeetingStatus) -> Unit
+    onSave: (String?, String, String, String, String, MeetingType, String, MeetingStatus, Timestamp?, String) -> Unit
 ) {
     var title by remember { mutableStateOf(existing?.title.orEmpty()) }
     var agenda by remember { mutableStateOf(existing?.agenda.orEmpty()) }
-    var dateLabel by remember { mutableStateOf(existing?.meetingDateLabel ?: "Fri · 4:00 PM") }
+    var startsAt by remember { mutableStateOf(existing?.startsAt) }
+    var domain by remember { mutableStateOf(existing?.domain ?: allowedDomains.firstOrNull().orEmpty()) }
+    // Meetings from before the date picker only have a text label; keep it until a date is chosen.
+    val dateLabel = startsAt?.let(::formatWhen) ?: existing?.takeIf { it.startsAt == null }?.meetingDateLabel.orEmpty()
     var venue by remember { mutableStateOf(existing?.venue ?: "Seminar Hall B") }
     var type by remember { mutableStateOf(existing?.typeEnum ?: MeetingType.ALL_HANDS) }
     var code by remember(existingCode) { mutableStateOf(existingCode ?: ChapterRepository.generateCheckInCode()) }
-    var status by remember { mutableStateOf(existing?.statusEnum ?: MeetingStatus.LIVE) }
+    var status by remember { mutableStateOf(existing?.statusEnum ?: MeetingStatus.SCHEDULED) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -264,7 +301,8 @@ fun MeetingFormSheet(
             Text(if (existing == null) "Schedule Meeting" else "Edit Meeting", style = MaterialTheme.typography.headlineSmall)
             OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Meeting Title *") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
             OutlinedTextField(value = agenda, onValueChange = { agenda = it }, label = { Text("Agenda") }, modifier = Modifier.fillMaxWidth(), maxLines = 3)
-            OutlinedTextField(value = dateLabel, onValueChange = { dateLabel = it }, label = { Text("Date & Time *") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            DateTimeField("Date & time *", startsAt, emptyText = dateLabel.ifBlank { "Choose date & time" }) { startsAt = it }
+            DomainChips("Who is it for?", allowedDomains, domain) { domain = it }
             OutlinedTextField(value = venue, onValueChange = { venue = it }, label = { Text("Venue *") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
             OutlinedTextField(
                 value = code,
@@ -287,8 +325,8 @@ fun MeetingFormSheet(
                 }
             }
             Button(
-                onClick = { onSave(existing?.id, title, agenda, dateLabel, venue, type, code, status) },
-                enabled = title.trim().length >= 2 && code.trim().length >= 4,
+                onClick = { onSave(existing?.id, title, agenda, dateLabel, venue, type, code, status, startsAt, domain) },
+                enabled = title.trim().length >= 2 && dateLabel.isNotBlank() && code.trim().length >= 4,
                 colors = ButtonDefaults.buttonColors(containerColor = GeekTeal, contentColor = Color(0xFF041D21)),
                 modifier = Modifier.fillMaxWidth().height(50.dp)
             ) { Text("Save Meeting", fontWeight = FontWeight.Bold) }
@@ -305,12 +343,14 @@ fun EventFormSheet(
     defaultLeadUid: String,
     defaultLeadName: String,
     onDismiss: () -> Unit,
-    onSave: (String?, String, String, String, String, String, EventType, EventStatus, String, String, Int) -> Unit
+    onSave: (String?, String, String, String, String, String, EventType, EventStatus, String, String, Int, Timestamp?, Boolean) -> Unit
 ) {
     var title by remember { mutableStateOf(existing?.title.orEmpty()) }
     var subtitle by remember { mutableStateOf(existing?.subtitle.orEmpty()) }
     var description by remember { mutableStateOf(existing?.description.orEmpty()) }
-    var dateLabel by remember { mutableStateOf(existing?.eventDateLabel ?: "TBD") }
+    var startsAt by remember { mutableStateOf(existing?.startsAt) }
+    var registrationOpen by remember { mutableStateOf(existing?.registrationOpen ?: false) }
+    val dateLabel = startsAt?.let(::formatWhen) ?: existing?.takeIf { it.startsAt == null }?.eventDateLabel ?: "TBD"
     var venue by remember { mutableStateOf(existing?.venue ?: "BVIMR Auditorium") }
     var type by remember { mutableStateOf(existing?.typeEnum ?: EventType.HACKATHON) }
     var status by remember { mutableStateOf(existing?.statusEnum ?: EventStatus.PLANNING) }
@@ -333,7 +373,7 @@ fun EventFormSheet(
             OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Event Title *") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
             OutlinedTextField(value = subtitle, onValueChange = { subtitle = it }, label = { Text("Subtitle / Tagline") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
             OutlinedTextField(value = description, onValueChange = { description = it }, label = { Text("Description *") }, modifier = Modifier.fillMaxWidth(), maxLines = 3)
-            OutlinedTextField(value = dateLabel, onValueChange = { dateLabel = it }, label = { Text("Date Label") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            DateTimeField("Date & time", startsAt, emptyText = dateLabel) { startsAt = it }
             OutlinedTextField(value = venue, onValueChange = { venue = it }, label = { Text("Venue") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
             Text("Event Type", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -359,11 +399,19 @@ fun EventFormSheet(
                     }
                 }
             }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Open registration to everyone, including other colleges", modifier = Modifier.weight(1f))
+                Switch(checked = registrationOpen, onCheckedChange = { registrationOpen = it })
+            }
             Text("Preparation Progress: ${progress.toInt()}%", style = MaterialTheme.typography.titleSmall)
             Slider(value = progress, onValueChange = { progress = it }, valueRange = 0f..100f)
             Button(
                 onClick = {
-                    onSave(existing?.id, title, subtitle, description, dateLabel, venue, type, status, leadUid, leadName, progress.toInt())
+                    onSave(existing?.id, title, subtitle, description, dateLabel, venue, type, status, leadUid, leadName, progress.toInt(), startsAt, registrationOpen)
                 },
                 enabled = title.trim().length >= 2 && description.trim().length >= 2,
                 colors = ButtonDefaults.buttonColors(containerColor = GeekOrange, contentColor = Color(0xFF280E00)),
@@ -381,8 +429,9 @@ fun AssignmentFormSheet(
     presetEvent: ChapterEvent?,
     events: List<ChapterEvent>,
     members: List<MemberProfile>,
+    allowedDomains: List<String>,
     onDismiss: () -> Unit,
-    onSave: (String?, ChapterEvent, MemberProfile, String, String, ContributionStatus) -> Unit
+    onSave: (String?, ChapterEvent, MemberProfile, String, String, ContributionStatus, String, Timestamp?) -> Unit
 ) {
     var selectedEvent by remember {
         mutableStateOf(
@@ -394,6 +443,8 @@ fun AssignmentFormSheet(
     }
     var roleTitle by remember { mutableStateOf(existing?.roleTitle.orEmpty()) }
     var taskDesc by remember { mutableStateOf(existing?.taskDescription.orEmpty()) }
+    var domain by remember { mutableStateOf(existing?.domain ?: allowedDomains.firstOrNull().orEmpty()) }
+    var dueAt by remember { mutableStateOf(existing?.dueAt) }
     var status by remember { mutableStateOf(existing?.statusEnum ?: ContributionStatus.ASSIGNED) }
 
     ModalBottomSheet(
@@ -429,6 +480,8 @@ fun AssignmentFormSheet(
                 }
                 OutlinedTextField(value = roleTitle, onValueChange = { roleTitle = it }, label = { Text("Event Role * (e.g. Judge Desk Lead)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                 OutlinedTextField(value = taskDesc, onValueChange = { taskDesc = it }, label = { Text("Task Explanation * (What did they do?)") }, modifier = Modifier.fillMaxWidth(), maxLines = 4)
+                DateTimeField("Deadline", dueAt, emptyText = "No deadline") { dueAt = it }
+                DomainChips("Domain in charge", allowedDomains, domain) { domain = it }
                 Text("Status", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     ContributionStatus.entries.forEach { st ->
@@ -439,7 +492,7 @@ fun AssignmentFormSheet(
                     onClick = {
                         val ev = selectedEvent
                         val mem = selectedMember
-                        if (ev != null && mem != null) onSave(existing?.id, ev, mem, roleTitle, taskDesc, status)
+                        if (ev != null && mem != null) onSave(existing?.id, ev, mem, roleTitle, taskDesc, status, domain, dueAt)
                     },
                     enabled = selectedEvent != null && selectedMember != null && roleTitle.trim().length >= 2 && taskDesc.trim().length >= 2,
                     colors = ButtonDefaults.buttonColors(containerColor = GeekOrange, contentColor = Color(0xFF280E00)),
@@ -498,8 +551,10 @@ fun OwnTaskUpdateSheet(
 fun ProjectFormSheet(
     existing: MemberProject?,
     isAdmin: Boolean,
+    members: List<MemberProfile>,
+    currentUserId: String,
     onDismiss: () -> Unit,
-    onSave: (String?, String, String, String, String, String, ProjectStatus, Boolean) -> Unit
+    onSave: (String?, String, String, String, String, String, ProjectStatus, Boolean, List<String>, Boolean, String) -> Unit
 ) {
     var title by remember { mutableStateOf(existing?.title.orEmpty()) }
     var summary by remember { mutableStateOf(existing?.summary.orEmpty()) }
@@ -508,6 +563,9 @@ fun ProjectFormSheet(
     var demoUrl by remember { mutableStateOf(existing?.demoUrl.orEmpty()) }
     var status by remember { mutableStateOf(existing?.statusEnum ?: ProjectStatus.IN_PROGRESS) }
     var featured by remember { mutableStateOf(existing?.featured ?: false) }
+    var collaborators by remember { mutableStateOf(existing?.collaboratorUids.orEmpty()) }
+    var lookingForTeammates by remember { mutableStateOf(existing?.lookingForTeammates ?: false) }
+    var teammateNote by remember { mutableStateOf(existing?.teammateNote.orEmpty()) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -531,6 +589,21 @@ fun ProjectFormSheet(
                     FilterChip(selected = status == st, onClick = { status = st }, label = { Text(st.label) })
                 }
             }
+            MemberMultiPicker(
+                "Collaborators (up to 8)",
+                members.filter { it.id != (existing?.ownerUid ?: currentUserId) }, collaborators, max = 8
+            ) { collaborators = it }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Looking for teammates", style = MaterialTheme.typography.titleSmall)
+                Switch(checked = lookingForTeammates, onCheckedChange = { lookingForTeammates = it })
+            }
+            if (lookingForTeammates) {
+                OutlinedTextField(value = teammateNote, onValueChange = { teammateNote = it.take(200) }, label = { Text("Who do you need? (e.g. a UI designer)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            }
             if (isAdmin) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -542,7 +615,7 @@ fun ProjectFormSheet(
                 }
             }
             Button(
-                onClick = { onSave(existing?.id, title, summary, techStack, repoUrl, demoUrl, status, featured) },
+                onClick = { onSave(existing?.id, title, summary, techStack, repoUrl, demoUrl, status, featured, collaborators, lookingForTeammates, teammateNote) },
                 enabled = title.trim().length >= 2 && summary.trim().length >= 2,
                 colors = ButtonDefaults.buttonColors(containerColor = GeekTeal, contentColor = Color(0xFF041D21)),
                 modifier = Modifier.fillMaxWidth().height(50.dp)

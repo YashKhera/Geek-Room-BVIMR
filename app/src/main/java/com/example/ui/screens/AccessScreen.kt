@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -31,7 +33,9 @@ fun AccessScreen(
     state: AccessState,
     email: String,
     onRetry: () -> Unit,
-    onSignOut: () -> Unit
+    onSignOut: () -> Unit,
+    onRequestToJoin: () -> Unit,
+    openEvents: @Composable () -> Unit
 ) {
     Box(
         modifier = Modifier
@@ -43,12 +47,14 @@ fun AccessScreen(
         contentAlignment = Alignment.Center
     ) {
         Column(
-            modifier = Modifier.widthIn(max = 420.dp).testTag("access_screen"),
+            modifier = Modifier.widthIn(max = 420.dp).verticalScroll(rememberScrollState()).testTag("access_screen"),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             val (title, message) = when (state) {
                 AccessState.Loading, AccessState.Approved -> "Loading your profile" to ""
+                AccessState.Guest -> "Welcome" to
+                    "Part of Geek Room BVIMR? Ask to join and an admin will approve you. Here for an event? Register below."
                 AccessState.Pending -> "Waiting for approval" to
                     "Your request to join Geek Room BVIMR has been sent. This page opens the app as soon as an admin approves you."
                 AccessState.Removed -> "No access" to
@@ -80,7 +86,11 @@ fun AccessScreen(
             if (state is AccessState.Error) {
                 Button(onClick = onRetry) { Text("Try again") }
             }
+            if (state is AccessState.Guest) {
+                Button(onClick = onRequestToJoin, modifier = Modifier.testTag("request_to_join")) { Text("Request to join") }
+            }
             TextButton(onClick = onSignOut) { Text("Sign out") }
+            if (state is AccessState.Guest || state is AccessState.Pending || state is AccessState.Removed) openEvents()
         }
     }
 }

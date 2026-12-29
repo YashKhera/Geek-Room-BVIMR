@@ -33,6 +33,8 @@
         "photoUrl": { "type": "string" },
         "skills": { "type": "array" },
         "status": { "type": "string", "enum": ["PENDING", "ACTIVE", "ALUMNI", "INACTIVE", "REMOVED"] },
+        "leadDomain": {"type": "string", "description": "Domain this person leads; set by admins only."},
+        "alumniNote": {"type": "string"},
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -68,6 +70,9 @@
         },
         "status": { "type": "string", "enum": ["SCHEDULED", "LIVE", "CLOSED"] },
         "createdByUid": { "type": "string" },
+        "startsAt": {"type": "string", "format": "date-time"},
+        "domain": {"type": "string", "description": "Domain name, or empty for the whole chapter."},
+        "minutes": {"type": "string"},
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -78,6 +83,8 @@
       "description": "Admin-only check-in code for the meeting with the same ID.",
       "type": "object",
       "properties": {
+        "previousCode": {"type": "string", "description": "Still accepted until the next change."},
+        "domain": {"type": "string", "description": "Domain name, or empty for the whole chapter."},
         "code": { "type": "string" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -135,6 +142,8 @@
         "leadName": { "type": "string" },
         "progressPercent": { "type": "integer" },
         "createdByUid": { "type": "string" },
+        "startsAt": {"type": "string", "format": "date-time"},
+        "registrationOpen": {"type": "boolean"},
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -157,6 +166,8 @@
           "enum": ["ASSIGNED", "IN_PROGRESS", "COMPLETED", "BLOCKED"]
         },
         "assignedByUid": { "type": "string" },
+        "domain": {"type": "string", "description": "Domain name, or empty for the whole chapter."},
+        "dueAt": {"type": "string", "format": "date-time"},
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -177,6 +188,9 @@
         "demoUrl": { "type": "string" },
         "status": { "type": "string", "enum": ["PLANNING", "IN_PROGRESS", "SHIPPED", "ARCHIVED"] },
         "featured": { "type": "boolean" },
+        "collaboratorUids": {"type": "array"},
+        "lookingForTeammates": {"type": "boolean"},
+        "teammateNote": {"type": "string"},
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -197,6 +211,121 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["chapterId", "title", "category", "url", "summary", "updatedByUid", "createdAt", "updatedAt"]
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "Chapter or domain news.",
+      "type": "object",
+      "properties": {
+        "title": {"type": "string"},
+        "body": {"type": "string"},
+        "domain": {"type": "string", "description": "Domain name, or empty for the whole chapter."},
+        "pinned": {"type": "boolean"},
+        "createdByUid": {"type": "string"},
+        "createdByName": {"type": "string"},
+        "createdAt": {"type": "string", "format": "date-time"},
+        "updatedAt": {"type": "string", "format": "date-time"}
+      },
+      "required": ["title", "body", "domain", "pinned", "createdByUid", "createdByName", "createdAt", "updatedAt"]
+    },
+    "Rsvp": {
+      "title": "Rsvp",
+      "description": "Whether a member plans to attend a meeting.",
+      "type": "object",
+      "properties": {
+        "meetingId": {"type": "string"},
+        "memberUid": {"type": "string"},
+        "memberName": {"type": "string"},
+        "response": {"type": "string", "enum": ["GOING", "MAYBE", "NOT_GOING"]},
+        "updatedAt": {"type": "string", "format": "date-time"}
+      },
+      "required": ["meetingId", "memberUid", "memberName", "response", "updatedAt"]
+    },
+    "EventRegistration": {
+      "title": "EventRegistration",
+      "description": "Event sign-up and entry pass. Contact details: owner and admins only.",
+      "type": "object",
+      "properties": {
+        "eventId": {"type": "string"},
+        "eventTitle": {"type": "string"},
+        "eventDateLabel": {"type": "string"},
+        "uid": {"type": "string"},
+        "name": {"type": "string"},
+        "email": {"type": "string"},
+        "phone": {"type": "string"},
+        "college": {"type": "string"},
+        "passToken": {"type": "string"},
+        "checkedIn": {"type": "boolean"},
+        "createdAt": {"type": "string", "format": "date-time"},
+        "updatedAt": {"type": "string", "format": "date-time"}
+      },
+      "required": ["eventId", "eventTitle", "eventDateLabel", "uid", "name", "email", "phone", "college", "passToken", "checkedIn", "createdAt", "updatedAt"]
+    },
+    "EventFeedback": {
+      "title": "EventFeedback",
+      "description": "Rating from 1 to 5 and a comment.",
+      "type": "object",
+      "properties": {
+        "eventId": {"type": "string"},
+        "uid": {"type": "string"},
+        "rating": {"type": "integer"},
+        "comment": {"type": "string"},
+        "updatedAt": {"type": "string", "format": "date-time"}
+      },
+      "required": ["eventId", "uid", "rating", "comment", "updatedAt"]
+    },
+    "FinanceEntry": {
+      "title": "FinanceEntry",
+      "description": "Event money in whole paise. Admins only.",
+      "type": "object",
+      "properties": {
+        "eventId": {"type": "string"},
+        "kind": {"type": "string", "enum": ["BUDGET", "INCOME", "EXPENSE"]},
+        "title": {"type": "string"},
+        "amountPaise": {"type": "integer"},
+        "createdByUid": {"type": "string"},
+        "createdByName": {"type": "string"},
+        "createdAt": {"type": "string", "format": "date-time"}
+      },
+      "required": ["eventId", "kind", "title", "amountPaise", "createdByUid", "createdByName", "createdAt"]
+    },
+    "ActivityEntry": {
+      "title": "ActivityEntry",
+      "description": "Append-only log of admin and lead actions.",
+      "type": "object",
+      "properties": {
+        "actorUid": {"type": "string"},
+        "actorName": {"type": "string"},
+        "action": {"type": "string"},
+        "createdAt": {"type": "string", "format": "date-time"}
+      },
+      "required": ["actorUid", "actorName", "action", "createdAt"]
+    },
+    "GalleryItem": {
+      "title": "GalleryItem",
+      "description": "Link to a photo or album.",
+      "type": "object",
+      "properties": {
+        "title": {"type": "string"},
+        "url": {"type": "string"},
+        "eventTitle": {"type": "string"},
+        "addedByUid": {"type": "string"},
+        "addedByName": {"type": "string"},
+        "createdAt": {"type": "string", "format": "date-time"}
+      },
+      "required": ["title", "url", "eventTitle", "addedByUid", "addedByName", "createdAt"]
+    },
+    "CoreTeamRecord": {
+      "title": "CoreTeamRecord",
+      "description": "Past core team, saved at handover.",
+      "type": "object",
+      "properties": {
+        "label": {"type": "string"},
+        "team": {"type": "array"},
+        "createdByUid": {"type": "string"},
+        "createdAt": {"type": "string", "format": "date-time"}
+      },
+      "required": ["label", "team", "createdByUid", "createdAt"]
     }
   },
   "firestore": {
@@ -204,12 +333,44 @@
     "/members/{memberId}": { "schema": { "$ref": "#/entities/MemberProfile" }, "description": "Chapter-visible member profiles." },
     "/member_contacts/{memberId}": { "schema": { "$ref": "#/entities/MemberContact" }, "description": "Split private PII contact info." },
     "/meetings/{meetingId}": { "schema": { "$ref": "#/entities/Meeting" }, "description": "Scheduled meetings." },
-    "/meeting_codes/{meetingId}": { "schema": { "$ref": "#/entities/MeetingCode" }, "description": "Admin-only check-in codes." },
+    "/meeting_codes/{meetingId}": { "schema": { "$ref": "#/entities/MeetingCode" }, "description": "Check-in codes: admins and the domain lead." },
     "/check_in_proofs/{recordId}": { "schema": { "$ref": "#/entities/CheckInProof" }, "description": "Codes typed by members at check-in." },
     "/attendance/{recordId}": { "schema": { "$ref": "#/entities/AttendanceRecord" }, "description": "Meeting attendance logs." },
     "/events/{eventId}": { "schema": { "$ref": "#/entities/ChapterEvent" }, "description": "Planned Geek Room events." },
     "/event_assignments/{assignmentId}": { "schema": { "$ref": "#/entities/EventAssignment" }, "description": "Event role and task mappings." },
     "/projects/{projectId}": { "schema": { "$ref": "#/entities/MemberProject" }, "description": "Member coding projects showcase." },
-    "/resources/{resourceId}": { "schema": { "$ref": "#/entities/ChapterResource" }, "description": "Internal chapter resources." }
+    "/resources/{resourceId}": { "schema": { "$ref": "#/entities/ChapterResource" }, "description": "Internal chapter resources." },
+    "/announcements/{announcementId}": {
+      "schema": { "$ref": "#/entities/Announcement" },
+      "description": "Chapter or domain news."
+    },
+    "/rsvps/{meetingId_uid}": {
+      "schema": { "$ref": "#/entities/Rsvp" },
+      "description": "Whether a member plans to attend a meeting."
+    },
+    "/registrations/{eventId_uid}": {
+      "schema": { "$ref": "#/entities/EventRegistration" },
+      "description": "Event sign-up and entry pass. Contact details: owner and admins only."
+    },
+    "/event_feedback/{eventId_uid}": {
+      "schema": { "$ref": "#/entities/EventFeedback" },
+      "description": "Rating from 1 to 5 and a comment."
+    },
+    "/finance_entries/{entryId}": {
+      "schema": { "$ref": "#/entities/FinanceEntry" },
+      "description": "Event money in whole paise. Admins only."
+    },
+    "/activity_log/{entryId}": {
+      "schema": { "$ref": "#/entities/ActivityEntry" },
+      "description": "Append-only log of admin and lead actions."
+    },
+    "/gallery/{itemId}": {
+      "schema": { "$ref": "#/entities/GalleryItem" },
+      "description": "Link to a photo or album."
+    },
+    "/core_teams/{teamId}": {
+      "schema": { "$ref": "#/entities/CoreTeamRecord" },
+      "description": "Past core team, saved at handover."
+    }
   }
 }

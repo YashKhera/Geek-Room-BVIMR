@@ -102,7 +102,8 @@ fun AdminScreen(
     onDeleteAssignment: (String) -> Unit,
     onAddResource: () -> Unit,
     onEditResource: (ChapterResource) -> Unit,
-    onDeleteResource: (String) -> Unit
+    onDeleteResource: (String) -> Unit,
+    adminTools: @Composable () -> Unit
 ) {
     if (!isAdmin) {
         Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
@@ -262,6 +263,8 @@ fun AdminScreen(
                 }
             }
         }
+
+        item { adminTools() }
 
         // Meetings Manager
         item { SectionHeader(title = "Meetings (${meetings.size})", codeTag = "//syncs", actionLabel = "+ New", onAction = onAddMeeting) }

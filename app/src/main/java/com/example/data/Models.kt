@@ -132,6 +132,10 @@ data class MemberProfile(
     val discordHandle: String = "",
     val photoUrl: String = "",
     val skills: List<String> = emptyList(),
+    /** Domain this person leads, as a [ChapterDomain] name. Blank for everyone else. Admin-set. */
+    val leadDomain: String = "",
+    /** What an alum does now, e.g. "SDE at Example". */
+    val alumniNote: String = "",
     val status: String = MemberStatus.ACTIVE.name,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
@@ -161,6 +165,11 @@ data class Meeting(
     val title: String = "",
     val agenda: String = "",
     val meetingDateLabel: String = "",
+    /** Missing on meetings saved before the app had a date picker. */
+    val startsAt: Timestamp? = null,
+    /** A [ChapterDomain] name, or blank when the meeting is for the whole chapter. */
+    val domain: String = "",
+    val minutes: String = "",
     val venue: String = "",
     val meetingType: String = MeetingType.ALL_HANDS.name,
     val status: String = MeetingStatus.SCHEDULED.name,
@@ -203,6 +212,9 @@ data class ChapterEvent(
     val subtitle: String = "",
     val description: String = "",
     val eventDateLabel: String = "",
+    val startsAt: Timestamp? = null,
+    /** Lets anyone with a Google account, member or not, see and register for the event. */
+    val registrationOpen: Boolean = false,
     val venue: String = "",
     val eventType: String = EventType.HACKATHON.name,
     val status: String = EventStatus.PLANNING.name,
@@ -229,6 +241,8 @@ data class EventAssignment(
     val memberName: String = "",
     val roleTitle: String = "",
     val taskDescription: String = "",
+    val domain: String = "",
+    val dueAt: Timestamp? = null,
     val contributionStatus: String = ContributionStatus.ASSIGNED.name,
     val assignedByUid: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
@@ -249,6 +263,9 @@ data class MemberProject(
     val techStack: List<String> = emptyList(),
     val repoUrl: String = "",
     val demoUrl: String = "",
+    val collaboratorUids: List<String> = emptyList(),
+    val lookingForTeammates: Boolean = false,
+    val teammateNote: String = "",
     val status: String = ProjectStatus.IN_PROGRESS.name,
     val featured: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null,

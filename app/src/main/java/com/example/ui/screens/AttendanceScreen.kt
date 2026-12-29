@@ -60,6 +60,8 @@ import com.example.data.AttendanceStatus
 import com.example.data.Meeting
 import com.example.data.MeetingStatus
 import com.example.data.MemberProfile
+import com.example.data.attendanceSummaries
+import com.example.data.domainLabel
 import com.example.ui.components.AttendanceBadge
 import com.example.ui.components.BrandedProgressBar
 import com.example.ui.components.EmptyStateCard
@@ -77,6 +79,7 @@ import com.example.ui.theme.TerminalGreen
 fun AttendanceScreen(
     currentUserId: String,
     isAdmin: Boolean,
+    leadDomain: String,
     meetings: List<Meeting>,
     attendance: List<AttendanceRecord>,
     members: List<MemberProfile>,
@@ -84,8 +87,11 @@ fun AttendanceScreen(
     onOpenCheckIn: (Meeting) -> Unit,
     onCreateMeeting: () -> Unit,
     onUpdateMeetingStatus: (String, MeetingStatus) -> Unit,
-    onMarkAttendance: (Meeting, MemberProfile, AttendanceStatus) -> Unit
+    onMarkAttendance: (Meeting, MemberProfile, AttendanceStatus) -> Unit,
+    meetingTools: @Composable (Meeting, Boolean) -> Unit
 ) {
+    fun canManage(meeting: Meeting) = isAdmin || (leadDomain.isNotBlank() && meeting.domain == leadDomain)
+    val canCreate = isAdmin || leadDomain.isNotBlank()
     var selectedTab by remember { mutableIntStateOf(0) }
     var activeMeetingSheet by remember { mutableStateOf<Meeting?>(null) }
 
@@ -94,7 +100,7 @@ fun AttendanceScreen(
     Scaffold(
         containerColor = Color.Transparent,
         floatingActionButton = {
-            if (isAdmin) {
+            if (canCreate) {
                 FloatingActionButton(
                     onClick = onCreateMeeting,
                     containerColor = GeekTeal,
@@ -143,7 +149,8 @@ fun AttendanceScreen(
                 when (tab) {
                     0 -> SessionsTab(
                         currentUserId = currentUserId,
-                        isAdmin = isAdmin,
+                        canCreate = canCreate,
+                        canManage = ::canManage,
                         meetings = meetings,
                         attendance = attendance,
                         meetingCodes = meetingCodes,
@@ -169,6 +176,7 @@ fun AttendanceScreen(
 
     activeMeetingSheet?.let { selected ->
         val freshMeeting = meetings.firstOrNull { it.id == selected.id } ?: selected
+        val managing = canManage(freshMeeting)
         val meetingRecords = attendance.filter { it.meetingId == freshMeeting.id }
             .associateBy { it.memberUid }
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -193,7 +201,7 @@ fun AttendanceScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             MeetingStatusBadge(freshMeeting.statusEnum)
-                            if (isAdmin) MonoTag("CODE: ${meetingCodes[freshMeeting.id] ?: "…"}", accent = GeekOrange)
+                            if (managing) MonoTag("CODE: ${meetingCodes[freshMeeting.id] ?: "…"}", accent = GeekOrange)
                         }
                         Text(freshMeeting.title, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
                         if (freshMeeting.agenda.isNotBlank()) {
@@ -207,7 +215,9 @@ fun AttendanceScreen(
                     }
                 }
 
-                if (isAdmin) {
+                item { meetingTools(freshMeeting, managing) }
+
+                if (managing) {
                     item {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("Session State", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
@@ -234,7 +244,7 @@ fun AttendanceScreen(
                     )
                 }
 
-                if (isAdmin && members.isNotEmpty()) {
+                if (managing && members.isNotEmpty()) {
                     items(members, key = { it.id }) { member ->
                         val rec = meetingRecords[member.id]
                         Surface(
@@ -319,7 +329,8 @@ fun AttendanceScreen(
 @Composable
 private fun SessionsTab(
     currentUserId: String,
-    isAdmin: Boolean,
+    canCreate: Boolean,
+    canManage: (Meeting) -> Boolean,
     meetings: List<Meeting>,
     attendance: List<AttendanceRecord>,
     meetingCodes: Map<String, String>,
@@ -331,10 +342,10 @@ private fun SessionsTab(
         EmptyStateCard(
             icon = Icons.Rounded.CalendarMonth,
             title = "No meetings scheduled",
-            message = if (isAdmin) "Tap + to schedule your first Geek Room BVIMR meeting with a check-in code."
+            message = if (canCreate) "Tap + to schedule your first Geek Room BVIMR meeting with a check-in code."
             else "Chapter meetings and live attendance sessions will appear here.",
-            actionLabel = if (isAdmin) "Schedule Meeting" else null,
-            onAction = if (isAdmin) onCreateMeeting else null
+            actionLabel = if (canCreate) "Schedule Meeting" else null,
+            onAction = if (canCreate) onCreateMeeting else null
         )
         return
     }
@@ -376,6 +387,7 @@ private fun SessionsTab(
                         MeetingStatusBadge(mtg.statusEnum)
                         MonoTag("$count checked in", accent = TerminalGreen)
                     }
+                    if (mtg.domain.isNotBlank()) MonoTag(domainLabel(mtg.domain))
                     Text(mtg.title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
                     if (mtg.agenda.isNotBlank()) {
                         Text(
@@ -397,7 +409,7 @@ private fun SessionsTab(
                         }
                     }
 
-                    if (isAdmin) {
+                    if (canManage(mtg)) {
                         MonoTag("SESSION CODE: ${meetingCodes[mtg.id] ?: "…"}", accent = GeekOrange)
                     }
 
@@ -522,17 +534,12 @@ private fun AttendanceAnalyticsTab(
             Spacer(Modifier.height(4.dp))
             SectionHeader(title = "Top Active Members", codeTag = "//streak")
         }
-        val ranked = members.map { member ->
-            val count = attendance.count {
-                it.memberUid == member.id &&
-                    (it.statusEnum == AttendanceStatus.PRESENT || it.statusEnum == AttendanceStatus.LATE)
-            }
-            member to count
-        }.sortedByDescending { it.second }.take(12)
+        val summaries = attendanceSummaries(members, meetings, attendance)
+        val ranked = members.map { it to summaries.getValue(it.id) }
+            .sortedByDescending { it.second.attended }.take(12)
 
-        items(ranked, key = { it.first.id }) { (member, count) ->
-            val denom = meetings.size.coerceAtLeast(1)
-            val pct = ((count * 100f) / denom).toInt().coerceIn(0, 100)
+        items(ranked, key = { it.first.id }) { (member, summary) ->
+            val pct = summary.percent ?: 0
             Surface(
                 shape = RoundedCornerShape(14.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -545,7 +552,7 @@ private fun AttendanceAnalyticsTab(
                             Text(member.displayName, style = MaterialTheme.typography.titleSmall)
                             Text(member.chapterRole, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Text("$count/${meetings.size}", style = MaterialTheme.typography.labelMedium, color = GeekOrange)
+                        Text("${summary.attended}/${summary.attended + summary.absent}", style = MaterialTheme.typography.labelMedium, color = GeekOrange)
                     }
                     BrandedProgressBar(progress = pct / 100f, height = 6.dp)
                 }

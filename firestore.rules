@@ -42,6 +42,34 @@ service cloud.firestore {
       );
     }
 
+    // Domain leads run the meetings and tasks of one domain. Only admins can set leadDomain.
+    function isLeadOf(domain) {
+      return isSignedIn() && domain != '' &&
+        get(/databases/$(database)/documents/members/$(request.auth.uid)).data.status == 'ACTIVE' &&
+        get(/databases/$(database)/documents/members/$(request.auth.uid)).data.get('leadDomain', '') == domain;
+    }
+
+    function canManage(domain) {
+      return isAdmin() || isLeadOf(domain);
+    }
+
+    function meetingDomain(meetingId) {
+      return get(/databases/$(database)/documents/meetings/$(meetingId)).data.get('domain', '');
+    }
+
+    function isOptionalDomain(data, key) {
+      return data.get(key, '') in ['', 'APP_DEV', 'WEB_DEV', 'AI_ML', 'UI_UX', 'DSA_CP', 'CLOUD_DEVOPS', 'MANAGEMENT', 'MEDIA'];
+    }
+
+    // May lie in the future, unlike createdAt / updatedAt.
+    function isOptionalDate(data, key) {
+      return data.get(key, null) == null || data[key] is timestamp;
+    }
+
+    function isOptionalBool(data, key) {
+      return data.get(key, false) is bool;
+    }
+
     function hasVerifiedEmail() {
       return request.auth.token.email_verified == true;
     }
@@ -86,6 +114,8 @@ service cloud.firestore {
              isOptionalString(data, 'discordHandle', 80) &&
              isOptionalString(data, 'photoUrl', 500) &&
              (!('skills' in data) || isValidStringList(data.skills, 10)) &&
+             isOptionalDomain(data, 'leadDomain') &&
+             isOptionalString(data, 'alumniNote', 120) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
@@ -107,6 +137,9 @@ service cloud.firestore {
              isBoundedString(data.venue, 2, 100) &&
              data.meetingType in ['ALL_HANDS', 'CORE_SYNC', 'DOMAIN_JAM', 'WORKSHOP', 'EVENT_PREP'] &&
              !('checkInCode' in data) &&
+             isOptionalDomain(data, 'domain') &&
+             isOptionalDate(data, 'startsAt') &&
+             isOptionalString(data, 'minutes', 4000) &&
              data.status in ['SCHEDULED', 'LIVE', 'CLOSED'] &&
              isBoundedString(data.createdByUid, 1, 128) &&
              isValidTimestamp(data.createdAt) &&
@@ -139,6 +172,8 @@ service cloud.firestore {
              data.status in ['PLANNING', 'UPCOMING', 'ONGOING', 'COMPLETED'] &&
              isBoundedString(data.leadUid, 1, 128) &&
              isBoundedString(data.leadName, 2, 80) &&
+             isOptionalDate(data, 'startsAt') &&
+             isOptionalBool(data, 'registrationOpen') &&
              data.progressPercent is int && data.progressPercent >= 0 && data.progressPercent <= 100 &&
              isBoundedString(data.createdByUid, 1, 128) &&
              isValidTimestamp(data.createdAt) &&
@@ -153,6 +188,8 @@ service cloud.firestore {
              isBoundedString(data.memberName, 2, 80) &&
              isBoundedString(data.roleTitle, 2, 80) &&
              isBoundedString(data.taskDescription, 2, 500) &&
+             isOptionalDomain(data, 'domain') &&
+             isOptionalDate(data, 'dueAt') &&
              data.contributionStatus in ['ASSIGNED', 'IN_PROGRESS', 'COMPLETED', 'BLOCKED'] &&
              isBoundedString(data.assignedByUid, 1, 128) &&
              isValidTimestamp(data.createdAt) &&
@@ -170,6 +207,9 @@ service cloud.firestore {
              isOptionalString(data, 'demoUrl', 240) &&
              data.status in ['PLANNING', 'IN_PROGRESS', 'SHIPPED', 'ARCHIVED'] &&
              data.featured is bool &&
+             isValidStringList(data.get('collaboratorUids', []), 8) &&
+             isOptionalBool(data, 'lookingForTeammates') &&
+             isOptionalString(data, 'teammateNote', 200) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
@@ -212,11 +252,12 @@ service cloud.firestore {
 
       allow create: if isSignedIn() && isValidId(memberId) &&
                        incoming().keys().hasAll(['chapterId', 'userId', 'displayName', 'tier', 'chapterRole', 'domain', 'status', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['chapterId', 'userId', 'displayName', 'tier', 'chapterRole', 'domain', 'yearBranch', 'bio', 'githubUrl', 'linkedinUrl', 'discordHandle', 'photoUrl', 'skills', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['chapterId', 'userId', 'displayName', 'tier', 'chapterRole', 'domain', 'yearBranch', 'bio', 'githubUrl', 'linkedinUrl', 'discordHandle', 'photoUrl', 'skills', 'leadDomain', 'alumniNote', 'status', 'createdAt', 'updatedAt']) &&
                        isValidMemberProfile(incoming()) && (
                          isAdmin() ||
                          (request.auth.uid == memberId && incoming().userId == request.auth.uid && hasVerifiedEmail() &&
-                          incoming().tier == 'MEMBER' && incoming().chapterRole == 'Member' && incoming().status == 'PENDING')
+                          incoming().tier == 'MEMBER' && incoming().chapterRole == 'Member' && incoming().status == 'PENDING' &&
+                          incoming().get('leadDomain', '') == '')
                        );
 
       allow update: if isSignedIn() && isValidId(memberId) &&
@@ -226,11 +267,11 @@ service cloud.firestore {
                        incoming().createdAt == existing().createdAt && (
                          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
                            'displayName', 'tier', 'chapterRole', 'domain', 'yearBranch', 'bio',
-                           'githubUrl', 'linkedinUrl', 'discordHandle', 'photoUrl', 'skills', 'status', 'updatedAt'
+                           'githubUrl', 'linkedinUrl', 'discordHandle', 'photoUrl', 'skills', 'leadDomain', 'alumniNote', 'status', 'updatedAt'
                          ])) ||
                          (request.auth.uid == memberId && isApproved() && incoming().diff(existing()).affectedKeys().hasOnly([
                            'displayName', 'domain', 'yearBranch', 'bio', 'githubUrl', 'linkedinUrl',
-                           'discordHandle', 'photoUrl', 'skills', 'updatedAt'
+                           'discordHandle', 'photoUrl', 'skills', 'alumniNote', 'updatedAt'
                          ]))
                        );
 
@@ -270,37 +311,44 @@ service cloud.firestore {
     // ------------------------------------------------------------------
     match /meetings/{meetingId} {
       allow get: if isApproved() && isValidId(meetingId) && (existing().chapterId == 'bvimr' || isAdmin());
-      allow list: if isApproved() && (resource.data.chapterId == 'bvimr' || isAdmin());
+      allow list: if isApproved();
 
-      allow create: if isAdmin() && isValidId(meetingId) &&
+      allow create: if canManage(incoming().get('domain', '')) && isValidId(meetingId) &&
                        incoming().keys().hasAll(['chapterId', 'title', 'agenda', 'meetingDateLabel', 'venue', 'meetingType', 'status', 'createdByUid', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['chapterId', 'title', 'agenda', 'meetingDateLabel', 'venue', 'meetingType', 'status', 'createdByUid', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['chapterId', 'title', 'agenda', 'meetingDateLabel', 'startsAt', 'domain', 'minutes', 'venue', 'meetingType', 'status', 'createdByUid', 'createdAt', 'updatedAt']) &&
                        incoming().createdByUid == request.auth.uid &&
                        isValidMeeting(incoming());
 
-      allow update: if isAdmin() && isValidId(meetingId) &&
+      allow update: if canManage(existing().get('domain', '')) && canManage(incoming().get('domain', '')) && isValidId(meetingId) &&
                        isValidMeeting(incoming()) &&
                        incoming().chapterId == existing().chapterId &&
                        incoming().createdByUid == existing().createdByUid &&
                        incoming().createdAt == existing().createdAt &&
                        // 'checkInCode' is listed so the legacy field can be deleted; isValidMeeting forbids keeping it.
                        incoming().diff(existing()).affectedKeys().hasOnly([
-                         'title', 'agenda', 'meetingDateLabel', 'venue', 'meetingType', 'checkInCode', 'status', 'updatedAt'
+                         'title', 'agenda', 'meetingDateLabel', 'startsAt', 'domain', 'minutes', 'venue', 'meetingType', 'checkInCode', 'status', 'updatedAt'
                        ]);
 
-      allow delete: if isAdmin() && isValidId(meetingId);
+      allow delete: if canManage(existing().get('domain', '')) && isValidId(meetingId);
     }
 
     // ------------------------------------------------------------------
-    // /meeting_codes/{meetingId}  (Check-in codes: admins only)
+    // /meeting_codes/{meetingId}  (Check-in codes: admins and the domain's lead)
     // ------------------------------------------------------------------
     match /meeting_codes/{meetingId} {
-      allow read: if isAdmin();
-      allow create, update: if isAdmin() && isValidId(meetingId) &&
-                       incoming().keys().hasOnly(['code', 'updatedAt']) &&
+      allow read: if isAdmin() || isLeadOf(resource.data.domain);
+      allow create, update: if isValidId(meetingId) &&
+                       incoming().keys().hasOnly(['code', 'previousCode', 'domain', 'updatedAt']) &&
                        isBoundedString(incoming().code, 4, 12) &&
-                       isValidTimestamp(incoming().updatedAt);
-      allow delete: if isAdmin() && isValidId(meetingId);
+                       isOptionalString(incoming(), 'previousCode', 12) &&
+                       isValidTimestamp(incoming().updatedAt) && (
+                         isAdmin() || (
+                           // The code's domain must be the meeting's own, or a lead could overwrite other codes.
+                           isLeadOf(incoming().domain) &&
+                           getAfter(/databases/$(database)/documents/meetings/$(meetingId)).data.get('domain', '') == incoming().domain
+                         )
+                       );
+      allow delete: if isValidId(meetingId) && (isAdmin() || isLeadOf(resource.data.domain));
     }
 
     // ------------------------------------------------------------------
@@ -332,6 +380,11 @@ service cloud.firestore {
                        isValidAttendanceRecord(incoming()) && (
                          (isAdmin() && incoming().markedByUid == request.auth.uid) ||
                          (
+                           incoming().checkInMethod == 'ADMIN' && incoming().markedByUid == request.auth.uid &&
+                           recordId == (incoming().meetingId + '_' + incoming().memberUid) &&
+                           isLeadOf(meetingDomain(incoming().meetingId))
+                         ) ||
+                         (
                            isApproved() &&
                            incoming().memberUid == request.auth.uid &&
                            incoming().markedByUid == request.auth.uid &&
@@ -339,13 +392,17 @@ service cloud.firestore {
                            incoming().status == 'PRESENT' &&
                            recordId == (incoming().meetingId + '_' + request.auth.uid) &&
                            get(/databases/$(database)/documents/meetings/$(incoming().meetingId)).data.status == 'LIVE' &&
-                           // Same batch must write the typed code to check_in_proofs.
-                           getAfter(/databases/$(database)/documents/check_in_proofs/$(recordId)).data.code ==
-                             get(/databases/$(database)/documents/meeting_codes/$(incoming().meetingId)).data.code
+                           // Same batch must write the typed code to check_in_proofs. The previous code still
+                           // counts, so a QR scanned just before it rotates is not refused.
+                           getAfter(/databases/$(database)/documents/check_in_proofs/$(recordId)).data.code in [
+                             get(/databases/$(database)/documents/meeting_codes/$(incoming().meetingId)).data.code,
+                             get(/databases/$(database)/documents/meeting_codes/$(incoming().meetingId)).data.get('previousCode', '')
+                           ]
                          )
                        );
 
-      allow update: if isAdmin() && isValidId(recordId) &&
+      allow update: if isValidId(recordId) &&
+                       (isAdmin() || (incoming().markedByUid == request.auth.uid && isLeadOf(meetingDomain(existing().meetingId)))) &&
                        isValidAttendanceRecord(incoming()) &&
                        incoming().chapterId == existing().chapterId &&
                        incoming().meetingId == existing().meetingId &&
@@ -360,12 +417,14 @@ service cloud.firestore {
     // /events/{eventId}
     // ------------------------------------------------------------------
     match /events/{eventId} {
-      allow get: if isApproved() && isValidId(eventId) && (existing().chapterId == 'bvimr' || isAdmin());
-      allow list: if isApproved() && (resource.data.chapterId == 'bvimr' || isAdmin());
+      allow get: if isValidId(eventId) && (isApproved() || (isSignedIn() && existing().registrationOpen == true));
+      // Students outside the chapter may list the events that are open for registration, nothing else.
+      allow list: if (isSignedIn() && resource.data.registrationOpen == true) ||
+                     (isApproved() && (resource.data.chapterId == 'bvimr' || isAdmin()));
 
       allow create: if isAdmin() && isValidId(eventId) &&
                        incoming().keys().hasAll(['chapterId', 'title', 'description', 'eventDateLabel', 'venue', 'eventType', 'status', 'leadUid', 'leadName', 'progressPercent', 'createdByUid', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['chapterId', 'title', 'subtitle', 'description', 'eventDateLabel', 'venue', 'eventType', 'status', 'leadUid', 'leadName', 'progressPercent', 'createdByUid', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['chapterId', 'title', 'subtitle', 'description', 'eventDateLabel', 'startsAt', 'registrationOpen', 'venue', 'eventType', 'status', 'leadUid', 'leadName', 'progressPercent', 'createdByUid', 'createdAt', 'updatedAt']) &&
                        incoming().createdByUid == request.auth.uid &&
                        isValidChapterEvent(incoming());
 
@@ -375,7 +434,7 @@ service cloud.firestore {
                        incoming().createdByUid == existing().createdByUid &&
                        incoming().createdAt == existing().createdAt &&
                        incoming().diff(existing()).affectedKeys().hasOnly([
-                         'title', 'subtitle', 'description', 'eventDateLabel', 'venue', 'eventType',
+                         'title', 'subtitle', 'description', 'eventDateLabel', 'startsAt', 'registrationOpen', 'venue', 'eventType',
                          'status', 'leadUid', 'leadName', 'progressPercent', 'updatedAt'
                        ]);
 
@@ -393,9 +452,9 @@ service cloud.firestore {
         resource.data.chapterId == 'bvimr' || resource.data.memberUid == request.auth.uid || isAdmin()
       );
 
-      allow create: if isAdmin() && isValidId(assignmentId) &&
+      allow create: if canManage(incoming().get('domain', '')) && isValidId(assignmentId) &&
                        incoming().keys().hasAll(['chapterId', 'eventId', 'eventTitle', 'memberUid', 'memberName', 'roleTitle', 'taskDescription', 'contributionStatus', 'assignedByUid', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['chapterId', 'eventId', 'eventTitle', 'memberUid', 'memberName', 'roleTitle', 'taskDescription', 'contributionStatus', 'assignedByUid', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['chapterId', 'eventId', 'eventTitle', 'memberUid', 'memberName', 'roleTitle', 'taskDescription', 'domain', 'dueAt', 'contributionStatus', 'assignedByUid', 'createdAt', 'updatedAt']) &&
                        incoming().assignedByUid == request.auth.uid &&
                        isValidEventAssignment(incoming()) &&
                        exists(/databases/$(database)/documents/events/$(incoming().eventId));
@@ -406,15 +465,15 @@ service cloud.firestore {
                        incoming().eventId == existing().eventId &&
                        incoming().assignedByUid == existing().assignedByUid &&
                        incoming().createdAt == existing().createdAt && (
-                         (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
-                           'eventTitle', 'memberUid', 'memberName', 'roleTitle', 'taskDescription', 'contributionStatus', 'updatedAt'
+                         (canManage(existing().get('domain', '')) && canManage(incoming().get('domain', '')) && incoming().diff(existing()).affectedKeys().hasOnly([
+                           'eventTitle', 'memberUid', 'memberName', 'roleTitle', 'taskDescription', 'domain', 'dueAt', 'contributionStatus', 'updatedAt'
                          ])) ||
                          (existing().memberUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly([
                            'taskDescription', 'contributionStatus', 'updatedAt'
                          ]))
                        );
 
-      allow delete: if isAdmin() && isValidId(assignmentId);
+      allow delete: if canManage(existing().get('domain', '')) && isValidId(assignmentId);
     }
 
     // ------------------------------------------------------------------
@@ -430,7 +489,7 @@ service cloud.firestore {
 
       allow create: if isApproved() && isValidId(projectId) &&
                        incoming().keys().hasAll(['chapterId', 'ownerUid', 'ownerName', 'title', 'summary', 'techStack', 'status', 'featured', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['chapterId', 'ownerUid', 'ownerName', 'title', 'summary', 'techStack', 'repoUrl', 'demoUrl', 'status', 'featured', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['chapterId', 'ownerUid', 'ownerName', 'title', 'summary', 'techStack', 'repoUrl', 'demoUrl', 'collaboratorUids', 'lookingForTeammates', 'teammateNote', 'status', 'featured', 'createdAt', 'updatedAt']) &&
                        isValidMemberProject(incoming()) && (
                          isAdmin() ||
                          (incoming().ownerUid == request.auth.uid && incoming().featured == false)
@@ -442,10 +501,10 @@ service cloud.firestore {
                        incoming().ownerUid == existing().ownerUid &&
                        incoming().createdAt == existing().createdAt && (
                          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
-                           'ownerName', 'title', 'summary', 'techStack', 'repoUrl', 'demoUrl', 'status', 'featured', 'updatedAt'
+                           'ownerName', 'title', 'summary', 'techStack', 'repoUrl', 'demoUrl', 'collaboratorUids', 'lookingForTeammates', 'teammateNote', 'status', 'featured', 'updatedAt'
                          ])) ||
                          (existing().ownerUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly([
-                           'title', 'summary', 'techStack', 'repoUrl', 'demoUrl', 'status', 'updatedAt'
+                           'title', 'summary', 'techStack', 'repoUrl', 'demoUrl', 'collaboratorUids', 'lookingForTeammates', 'teammateNote', 'status', 'updatedAt'
                          ]))
                        );
 
@@ -474,6 +533,149 @@ service cloud.firestore {
                        ]);
 
       allow delete: if isAdmin() && isValidId(resourceId);
+    }
+
+    // ------------------------------------------------------------------
+    // /announcements/{id}  (domain '' = whole chapter)
+    // ------------------------------------------------------------------
+    match /announcements/{announcementId} {
+      function isValidAnnouncement(data) {
+        return data.keys().hasOnly(['title', 'body', 'domain', 'pinned', 'createdByUid', 'createdByName', 'createdAt', 'updatedAt']) &&
+               isBoundedString(data.title, 2, 100) &&
+               isBoundedString(data.body, 2, 1000) &&
+               isOptionalDomain(data, 'domain') &&
+               data.pinned is bool &&
+               isBoundedString(data.createdByName, 1, 80) &&
+               isValidTimestamp(data.createdAt) && isValidTimestamp(data.updatedAt);
+      }
+      allow read: if isApproved();
+      allow create: if canManage(incoming().domain) && isValidAnnouncement(incoming()) &&
+                       incoming().createdByUid == request.auth.uid;
+      allow update: if canManage(existing().domain) && canManage(incoming().domain) && isValidAnnouncement(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'body', 'domain', 'pinned', 'updatedAt']);
+      allow delete: if canManage(existing().domain);
+    }
+
+    // ------------------------------------------------------------------
+    // /rsvps/{meetingId_uid}
+    // ------------------------------------------------------------------
+    match /rsvps/{rsvpId} {
+      allow read: if isApproved();
+      allow create, update: if isApproved() &&
+                       incoming().keys().hasOnly(['meetingId', 'memberUid', 'memberName', 'response', 'updatedAt']) &&
+                       incoming().memberUid == request.auth.uid &&
+                       rsvpId == (incoming().meetingId + '_' + request.auth.uid) &&
+                       isBoundedString(incoming().memberName, 1, 80) &&
+                       incoming().response in ['GOING', 'MAYBE', 'NOT_GOING'] &&
+                       isValidTimestamp(incoming().updatedAt) &&
+                       exists(/databases/$(database)/documents/meetings/$(incoming().meetingId));
+      allow delete: if isAdmin();
+    }
+
+    // ------------------------------------------------------------------
+    // /registrations/{eventId_uid}  (Event sign-ups. No chapter membership
+    // needed. Holds contact details, so only the person and admins can read it.)
+    // ------------------------------------------------------------------
+    match /registrations/{registrationId} {
+      allow read: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+      allow create: if isSignedIn() && hasVerifiedEmail() && isValidId(registrationId) &&
+                       incoming().keys().hasOnly(['eventId', 'eventTitle', 'eventDateLabel', 'uid', 'name', 'email', 'phone', 'college', 'passToken', 'checkedIn', 'createdAt', 'updatedAt']) &&
+                       incoming().uid == request.auth.uid &&
+                       registrationId == (incoming().eventId + '_' + request.auth.uid) &&
+                       incoming().email == request.auth.token.email &&
+                       isBoundedString(incoming().name, 2, 80) &&
+                       isBoundedString(incoming().phone, 0, 30) &&
+                       isBoundedString(incoming().college, 2, 100) &&
+                       isBoundedString(incoming().passToken, 16, 64) &&
+                       incoming().checkedIn == false &&
+                       isValidTimestamp(incoming().createdAt) && isValidTimestamp(incoming().updatedAt) &&
+                       get(/databases/$(database)/documents/events/$(incoming().eventId)).data.registrationOpen == true &&
+                       incoming().eventTitle == get(/databases/$(database)/documents/events/$(incoming().eventId)).data.title &&
+                       incoming().eventDateLabel == get(/databases/$(database)/documents/events/$(incoming().eventId)).data.eventDateLabel;
+      allow update: if isAdmin() && incoming().checkedIn is bool && isValidTimestamp(incoming().updatedAt) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['checkedIn', 'updatedAt']);
+      allow delete: if isAdmin() || (isSignedIn() && existing().uid == request.auth.uid && existing().checkedIn == false);
+    }
+
+    // ------------------------------------------------------------------
+    // /event_feedback/{eventId_uid}
+    // ------------------------------------------------------------------
+    match /event_feedback/{feedbackId} {
+      allow read: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+      allow create, update: if isSignedIn() &&
+                       incoming().keys().hasOnly(['eventId', 'uid', 'rating', 'comment', 'updatedAt']) &&
+                       incoming().uid == request.auth.uid &&
+                       feedbackId == (incoming().eventId + '_' + request.auth.uid) &&
+                       incoming().rating is int && incoming().rating >= 1 && incoming().rating <= 5 &&
+                       isBoundedString(incoming().comment, 0, 600) &&
+                       isValidTimestamp(incoming().updatedAt) && (
+                         (exists(/databases/$(database)/documents/registrations/$(feedbackId)) &&
+                          get(/databases/$(database)/documents/registrations/$(feedbackId)).data.checkedIn == true) ||
+                         (isApproved() &&
+                          get(/databases/$(database)/documents/events/$(incoming().eventId)).data.status == 'COMPLETED')
+                       );
+      allow delete: if isAdmin();
+    }
+
+    // ------------------------------------------------------------------
+    // /finance_entries/{id}  (Event money, in paise. Entries are never edited.)
+    // ------------------------------------------------------------------
+    match /finance_entries/{entryId} {
+      allow read, delete: if isAdmin();
+      allow create: if isAdmin() &&
+                       incoming().keys().hasOnly(['eventId', 'kind', 'title', 'amountPaise', 'createdByUid', 'createdByName', 'createdAt']) &&
+                       isBoundedString(incoming().eventId, 1, 128) &&
+                       incoming().kind in ['BUDGET', 'INCOME', 'EXPENSE'] &&
+                       isBoundedString(incoming().title, 2, 100) &&
+                       incoming().amountPaise is int && incoming().amountPaise > 0 &&
+                       isBoundedString(incoming().createdByName, 1, 80) &&
+                       incoming().createdByUid == request.auth.uid &&
+                       isValidTimestamp(incoming().createdAt);
+    }
+
+    // ------------------------------------------------------------------
+    // /activity_log/{id}  (Append-only: nobody can edit or delete it)
+    // ------------------------------------------------------------------
+    match /activity_log/{entryId} {
+      allow read: if isAdmin();
+      allow create: if incoming().keys().hasOnly(['actorUid', 'actorName', 'action', 'createdAt']) &&
+                       incoming().actorUid == request.auth.uid &&
+                       isBoundedString(incoming().actorName, 1, 80) &&
+                       isBoundedString(incoming().action, 2, 300) &&
+                       incoming().createdAt == request.time && (
+                         isAdmin() ||
+                         isLeadOf(get(/databases/$(database)/documents/members/$(request.auth.uid)).data.get('leadDomain', ''))
+                       );
+    }
+
+    // ------------------------------------------------------------------
+    // /gallery/{id}  (Links to photos or albums)
+    // ------------------------------------------------------------------
+    match /gallery/{itemId} {
+      allow read: if isApproved();
+      allow create: if isApproved() &&
+                       incoming().keys().hasOnly(['title', 'url', 'eventTitle', 'addedByUid', 'addedByName', 'createdAt']) &&
+                       isBoundedString(incoming().title, 2, 100) &&
+                       isBoundedString(incoming().url, 10, 500) && incoming().url.matches('^https://.+') &&
+                       isBoundedString(incoming().eventTitle, 0, 100) &&
+                       incoming().addedByUid == request.auth.uid &&
+                       isBoundedString(incoming().addedByName, 1, 80) &&
+                       isValidTimestamp(incoming().createdAt);
+      allow delete: if isAdmin() || (isApproved() && existing().addedByUid == request.auth.uid);
+    }
+
+    // ------------------------------------------------------------------
+    // /core_teams/{id}  (Past core teams, saved at each yearly handover)
+    // ------------------------------------------------------------------
+    match /core_teams/{teamId} {
+      allow read: if isApproved();
+      allow create: if isAdmin() &&
+                       incoming().keys().hasOnly(['label', 'team', 'createdByUid', 'createdAt']) &&
+                       isBoundedString(incoming().label, 2, 40) &&
+                       isValidStringList(incoming().team, 100) &&
+                       incoming().createdByUid == request.auth.uid &&
+                       isValidTimestamp(incoming().createdAt);
+      allow delete: if isAdmin();
     }
   }
 }

@@ -1,6 +1,10 @@
 package com.example.ui
 
+import android.Manifest
+import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -65,6 +69,7 @@ import com.example.R
 import com.example.auth.signOutFromChapter
 import com.example.data.ChapterEvent
 import com.example.data.ChapterRepository
+import com.example.data.CommunityRepository
 import com.example.data.ChapterResource
 import com.example.data.EventAssignment
 import com.example.data.Meeting
@@ -72,6 +77,7 @@ import com.example.data.MeetingStatus
 import com.example.data.MemberProfile
 import com.example.data.MemberProject
 import com.example.data.UiState
+import com.example.notify.Reminders
 import com.example.ui.components.techBlueprintBackground
 import com.example.ui.screens.AccessScreen
 import com.example.ui.screens.AdminMemberFormSheet
@@ -79,7 +85,15 @@ import com.example.ui.screens.AdminScreen
 import com.example.ui.screens.AssignmentFormSheet
 import com.example.ui.screens.AttendanceScreen
 import com.example.ui.screens.AuthScreen
+import com.example.ui.screens.ChapterData
+import com.example.ui.screens.ChapterPage
+import com.example.ui.screens.ChapterPageScreen
 import com.example.ui.screens.CheckInCodeDialog
+import com.example.ui.screens.EventTools
+import com.example.ui.screens.HomeTools
+import com.example.ui.screens.MeetingTools
+import com.example.ui.screens.OpenEventsSection
+import com.example.ui.screens.PageLinks
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.EventFormSheet
 import com.example.ui.screens.EventsProjectsScreen
@@ -94,6 +108,7 @@ import com.example.ui.theme.GeekTeal
 import com.example.ui.theme.GeekRoomTheme
 import com.example.ui.viewmodel.AccessState
 import com.example.ui.viewmodel.ChapterViewModel
+import com.example.ui.viewmodel.CommunityViewModel
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
@@ -158,20 +173,44 @@ private fun AuthenticatedChapterShell(
         }
     )
 
+    val communityVm: CommunityViewModel = viewModel(
+        key = "community_$currentUserId",
+        factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY]) { "APPLICATION_KEY missing from CreationExtras" }
+                val db = FirebaseFirestore.getInstance(app.getString(R.string.firestore_database_id))
+                CommunityViewModel(ChapterRepository(db), CommunityRepository(db), firebaseUser)
+            }
+        }
+    )
+
     val access by vm.accessState.collectAsStateWithLifecycle()
     if (access is AccessState.Approved) {
         // Chapter data is only requested from in here, because the rules reject it for anyone else.
-        ApprovedChapterShell(vm, currentUserId, firebaseUser)
+        ApprovedChapterShell(vm, communityVm, currentUserId, firebaseUser)
     } else {
         val context = LocalContext.current
         val scope = rememberCoroutineScope()
         GeekRoomTheme(darkTheme = true) {
-            AccessScreen(
-                state = access,
-                email = firebaseUser.email.orEmpty(),
-                onRetry = vm::setUpProfile,
-                onSignOut = { signOutFromChapter(CredentialManager.create(context), scope) }
-            )
+            val snackbars = remember { SnackbarHostState() }
+            LaunchedEffect(communityVm) { communityVm.feedback.collect { snackbars.showSnackbar(it.text) } }
+            Box(modifier = Modifier.fillMaxSize()) {
+                AccessScreen(
+                    state = access,
+                    email = firebaseUser.email.orEmpty(),
+                    onRetry = { vm.setUpProfile() },
+                    onSignOut = {
+                        Reminders.stop(context)
+                        signOutFromChapter(CredentialManager.create(context), scope)
+                    },
+                    onRequestToJoin = { vm.setUpProfile(requestToJoin = true) },
+                    openEvents = { OpenEventsSection(communityVm, firebaseUser.displayName.orEmpty()) }
+                )
+                SnackbarHost(
+                    snackbars,
+                    modifier = Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing)
+                )
+            }
         }
     }
 }
@@ -179,6 +218,7 @@ private fun AuthenticatedChapterShell(
 @Composable
 private fun ApprovedChapterShell(
     vm: ChapterViewModel,
+    communityVm: CommunityViewModel,
     currentUserId: String,
     firebaseUser: FirebaseUser
 ) {
@@ -188,6 +228,8 @@ private fun ApprovedChapterShell(
     val currentMember by vm.currentMember.collectAsStateWithLifecycle()
     val ownContact by vm.ownContact.collectAsStateWithLifecycle()
     val adminContactsMap by vm.adminContactsMap.collectAsStateWithLifecycle()
+    val leadDomain by vm.leadDomain.collectAsStateWithLifecycle()
+    val isCommunityBusy by communityVm.isBusy.collectAsStateWithLifecycle()
     val meetingCodes by vm.meetingCodes.collectAsStateWithLifecycle()
     val memberReview by vm.memberReview.collectAsStateWithLifecycle()
     val stats by vm.dashboardStats.collectAsStateWithLifecycle()
@@ -223,6 +265,26 @@ private fun ApprovedChapterShell(
         }
     }
 
+    LaunchedEffect(communityVm) {
+        communityVm.feedback.collect { msg -> snackbarHostState.showSnackbar(msg.text) }
+    }
+
+    val askToNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !Reminders.canNotify(context)) {
+            askToNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+    val myDomain = currentMember?.domain
+    LaunchedEffect(myDomain) { if (myDomain != null) Reminders.start(context, myDomain) }
+    val myName = currentMember?.displayName
+    LaunchedEffect(myName) { communityVm.memberName = myName.orEmpty() }
+
+    val chapterData = ChapterData(
+        currentUserId, isAdmin, leadDomain, currentMember, members, adminContactsMap,
+        meetings, attendance, events, assignments, projects
+    )
+    var openPage by remember { mutableStateOf<ChapterPage?>(null) }
     var selectedTab by remember { mutableStateOf(ChapterTab.HOME) }
     var eventToOpenInHub by remember { mutableStateOf<ChapterEvent?>(null) }
 
@@ -249,7 +311,9 @@ private fun ApprovedChapterShell(
         else ChapterTab.entries.filter { it != ChapterTab.ADMIN }
     }
 
-    if (selectedTab != ChapterTab.HOME) {
+    if (openPage != null) {
+        BackHandler { openPage = null }
+    } else if (selectedTab != ChapterTab.HOME) {
         BackHandler { selectedTab = ChapterTab.HOME }
     }
 
@@ -283,7 +347,10 @@ private fun ApprovedChapterShell(
                                 val selected = selectedTab == tab
                                 NavigationBarItem(
                                     selected = selected,
-                                    onClick = { selectedTab = tab },
+                                    onClick = {
+                                        openPage = null
+                                        selectedTab = tab
+                                    },
                                     icon = {
                                         Icon(
                                             imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
@@ -319,7 +386,10 @@ private fun ApprovedChapterShell(
                                 val selected = selectedTab == tab
                                 NavigationRailItem(
                                     selected = selected,
-                                    onClick = { selectedTab = tab },
+                                    onClick = {
+                                        openPage = null
+                                        selectedTab = tab
+                                    },
                                     icon = {
                                         Icon(
                                             imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
@@ -338,186 +408,225 @@ private fun ApprovedChapterShell(
                         contentAlignment = Alignment.TopCenter
                     ) {
                         Box(modifier = Modifier.fillMaxSize().widthIn(max = 960.dp)) {
-                            AnimatedContent(
-                                targetState = selectedTab,
-                                transitionSpec = {
-                                    fadeIn(tween(180)) togetherWith fadeOut(tween(140))
-                                },
-                                label = "chapter_screen_transition"
-                            ) { tab ->
-                                when (tab) {
-                                    ChapterTab.HOME -> DashboardScreen(
-                                        currentUserId = currentUserId,
-                                        currentMember = currentMember,
-                                        isAdmin = isAdmin,
-                                        isDarkTheme = isDarkTheme,
-                                        joinRequestCount = memberReview.joinRequests.size,
-                                        stats = stats,
-                                        events = events,
-                                        myAssignments = myAssignments,
-                                        attendance = attendance,
-                                        resources = resources,
-                                        onToggleTheme = vm::toggleTheme,
-                                        onEditProfile = { showProfileSheet = true },
-                                        onSignOut = {
-                                            signOutFromChapter(credentialManager, scope)
-                                        },
-                                        onNavigateAttendance = { selectedTab = ChapterTab.ATTENDANCE },
-                                        onNavigatePeople = { selectedTab = ChapterTab.PEOPLE },
-                                        onNavigateEvents = { selectedTab = ChapterTab.HUB },
-                                        onNavigateAdmin = { selectedTab = ChapterTab.ADMIN },
-                                        onOpenCheckIn = { checkInMeeting = it },
-                                        onUpdateMyTask = { updatingMyTask = it },
-                                        onOpenEvent = { ev ->
-                                            eventToOpenInHub = ev
-                                            selectedTab = ChapterTab.HUB
-                                        }
-                                    )
+                            val page = openPage
+                            if (page != null) {
+                                ChapterPageScreen(
+                                    page = page,
+                                    data = chapterData,
+                                    vm = communityVm,
+                                    onBack = { openPage = null },
+                                    onAddMember = {
+                                        editingMember = null
+                                        showMemberForm = true
+                                    }
+                                )
+                            } else {
+                                AnimatedContent(
+                                    targetState = selectedTab,
+                                    transitionSpec = {
+                                        fadeIn(tween(180)) togetherWith fadeOut(tween(140))
+                                    },
+                                    label = "chapter_screen_transition"
+                                ) { tab ->
+                                    when (tab) {
+                                        ChapterTab.HOME -> DashboardScreen(
+                                            currentUserId = currentUserId,
+                                            currentMember = currentMember,
+                                            isAdmin = isAdmin,
+                                            isDarkTheme = isDarkTheme,
+                                            joinRequestCount = memberReview.joinRequests.size,
+                                            stats = stats,
+                                            events = events,
+                                            myAssignments = myAssignments,
+                                            attendance = attendance,
+                                            resources = resources,
+                                            onToggleTheme = vm::toggleTheme,
+                                            onEditProfile = { showProfileSheet = true },
+                                            onSignOut = {
+                                                Reminders.stop(context)
+                                                signOutFromChapter(credentialManager, scope)
+                                            },
+                                            onNavigateAttendance = { selectedTab = ChapterTab.ATTENDANCE },
+                                            onNavigatePeople = { selectedTab = ChapterTab.PEOPLE },
+                                            onNavigateEvents = { selectedTab = ChapterTab.HUB },
+                                            onNavigateAdmin = { selectedTab = ChapterTab.ADMIN },
+                                            onOpenCheckIn = { checkInMeeting = it },
+                                            onUpdateMyTask = { updatingMyTask = it },
+                                            onOpenEvent = { ev ->
+                                                eventToOpenInHub = ev
+                                                selectedTab = ChapterTab.HUB
+                                            },
+                                            homeTools = { HomeTools(communityVm) { openPage = it } }
+                                        )
 
-                                    ChapterTab.ATTENDANCE -> AttendanceScreen(
-                                        currentUserId = currentUserId,
-                                        isAdmin = isAdmin,
-                                        meetings = meetings,
-                                        attendance = attendance,
-                                        members = members,
-                                        meetingCodes = meetingCodes,
-                                        onOpenCheckIn = { checkInMeeting = it },
-                                        onCreateMeeting = {
-                                            editingMeeting = null
-                                            showMeetingForm = true
-                                        },
-                                        onUpdateMeetingStatus = vm::updateMeetingStatus,
-                                        onMarkAttendance = vm::markAttendanceByAdmin
-                                    )
+                                        ChapterTab.ATTENDANCE -> AttendanceScreen(
+                                            currentUserId = currentUserId,
+                                            isAdmin = isAdmin,
+                                            leadDomain = leadDomain,
+                                            meetings = meetings,
+                                            attendance = attendance,
+                                            members = members,
+                                            meetingCodes = meetingCodes,
+                                            onOpenCheckIn = { checkInMeeting = it },
+                                            onCreateMeeting = {
+                                                editingMeeting = null
+                                                showMeetingForm = true
+                                            },
+                                            onUpdateMeetingStatus = vm::updateMeetingStatus,
+                                            onMarkAttendance = vm::markAttendanceByAdmin,
+                                            meetingTools = { meeting, canManage ->
+                                                MeetingTools(
+                                                    meeting = meeting,
+                                                    canManage = canManage,
+                                                    currentUserId = currentUserId,
+                                                    code = meetingCodes[meeting.id],
+                                                    chapterVm = vm,
+                                                    communityVm = communityVm,
+                                                    onEdit = {
+                                                        editingMeeting = it
+                                                        showMeetingForm = true
+                                                    }
+                                                )
+                                            }
+                                        )
 
-                                    ChapterTab.PEOPLE -> PeopleScreen(
-                                        currentUserId = currentUserId,
-                                        isAdmin = isAdmin,
-                                        members = members,
-                                        ownContact = ownContact,
-                                        adminContactsMap = adminContactsMap,
-                                        assignments = assignments,
-                                        projects = projects,
-                                        onAddMemberByAdmin = {
-                                            editingMember = null
-                                            showMemberForm = true
-                                        },
-                                        onEditMemberByAdmin = {
-                                            editingMember = it
-                                            showMemberForm = true
-                                        },
-                                        onEditOwnProfile = { showProfileSheet = true }
-                                    )
+                                        ChapterTab.PEOPLE -> PeopleScreen(
+                                            currentUserId = currentUserId,
+                                            isAdmin = isAdmin,
+                                            members = members,
+                                            ownContact = ownContact,
+                                            adminContactsMap = adminContactsMap,
+                                            assignments = assignments,
+                                            projects = projects,
+                                            onAddMemberByAdmin = {
+                                                editingMember = null
+                                                showMemberForm = true
+                                            },
+                                            onEditMemberByAdmin = {
+                                                editingMember = it
+                                                showMemberForm = true
+                                            },
+                                            onEditOwnProfile = { showProfileSheet = true }
+                                        )
 
-                                    ChapterTab.HUB -> EventsProjectsScreen(
-                                        currentUserId = currentUserId,
-                                        isAdmin = isAdmin,
-                                        events = events,
-                                        assignments = assignments,
-                                        projects = projects,
-                                        initialSelectedEvent = eventToOpenInHub,
-                                        onClearInitialEvent = { eventToOpenInHub = null },
-                                        onCreateEvent = {
-                                            editingEvent = null
-                                            showEventForm = true
-                                        },
-                                        onEditEvent = {
-                                            editingEvent = it
-                                            showEventForm = true
-                                        },
-                                        onMapRoleForEvent = {
-                                            editingAssignment = null
-                                            presetEventForAssignment = it
-                                            showAssignmentForm = true
-                                        },
-                                        onEditAssignment = {
-                                            editingAssignment = it
-                                            presetEventForAssignment = null
-                                            showAssignmentForm = true
-                                        },
-                                        onUpdateMyTask = { updatingMyTask = it },
-                                        onDeleteAssignment = vm::deleteAssignment,
-                                        onCreateProject = {
-                                            editingProject = null
-                                            showProjectForm = true
-                                        },
-                                        onEditProject = {
-                                            editingProject = it
-                                            showProjectForm = true
-                                        },
-                                        onToggleFeatured = vm::toggleProjectFeatured,
-                                        onDeleteProject = vm::deleteProject
-                                    )
+                                        ChapterTab.HUB -> EventsProjectsScreen(
+                                            currentUserId = currentUserId,
+                                            isAdmin = isAdmin,
+                                            leadDomain = leadDomain,
+                                            memberNames = members.associate { it.id to it.displayName },
+                                            events = events,
+                                            assignments = assignments,
+                                            projects = projects,
+                                            initialSelectedEvent = eventToOpenInHub,
+                                            onClearInitialEvent = { eventToOpenInHub = null },
+                                            onCreateEvent = {
+                                                editingEvent = null
+                                                showEventForm = true
+                                            },
+                                            onEditEvent = {
+                                                editingEvent = it
+                                                showEventForm = true
+                                            },
+                                            onMapRoleForEvent = {
+                                                editingAssignment = null
+                                                presetEventForAssignment = it
+                                                showAssignmentForm = true
+                                            },
+                                            onEditAssignment = {
+                                                editingAssignment = it
+                                                presetEventForAssignment = null
+                                                showAssignmentForm = true
+                                            },
+                                            onUpdateMyTask = { updatingMyTask = it },
+                                            onDeleteAssignment = vm::deleteAssignment,
+                                            onCreateProject = {
+                                                editingProject = null
+                                                showProjectForm = true
+                                            },
+                                            onEditProject = {
+                                                editingProject = it
+                                                showProjectForm = true
+                                            },
+                                            onToggleFeatured = vm::toggleProjectFeatured,
+                                            onDeleteProject = vm::deleteProject,
+                                            eventTools = { event ->
+                                                EventTools(event, isAdmin, currentMember, myAssignments, communityVm)
+                                            }
+                                        )
 
-                                    ChapterTab.ADMIN -> AdminScreen(
-                                        isAdmin = isAdmin,
-                                        members = members,
-                                        meetings = meetings,
-                                        events = events,
-                                        assignments = assignments,
-                                        resources = resources,
-                                        currentUserId = currentUserId,
-                                        meetingCodes = meetingCodes,
-                                        memberReview = memberReview,
-                                        onApproveMember = vm::approveMember,
-                                        onLinkRosterEntry = vm::linkRosterEntry,
-                                        onSeedStarterData = vm::initializeStarterChapterData,
-                                        onAddMember = {
-                                            editingMember = null
-                                            showMemberForm = true
-                                        },
-                                        onEditMember = {
-                                            editingMember = it
-                                            showMemberForm = true
-                                        },
-                                        onRemoveMember = vm::removeMember,
-                                        onAddMeeting = {
-                                            editingMeeting = null
-                                            showMeetingForm = true
-                                        },
-                                        onEditMeeting = {
-                                            editingMeeting = it
-                                            showMeetingForm = true
-                                        },
-                                        onToggleMeetingLive = { mtg ->
-                                            val next = if (mtg.statusEnum == MeetingStatus.LIVE) MeetingStatus.CLOSED else MeetingStatus.LIVE
-                                            vm.updateMeetingStatus(mtg.id, next)
-                                        },
-                                        onDeleteMeeting = vm::deleteMeeting,
-                                        onAddEvent = {
-                                            editingEvent = null
-                                            showEventForm = true
-                                        },
-                                        onEditEvent = {
-                                            editingEvent = it
-                                            showEventForm = true
-                                        },
-                                        onDeleteEvent = vm::deleteEvent,
-                                        onAddAssignment = {
-                                            editingAssignment = null
-                                            presetEventForAssignment = null
-                                            showAssignmentForm = true
-                                        },
-                                        onEditAssignment = {
-                                            editingAssignment = it
-                                            presetEventForAssignment = null
-                                            showAssignmentForm = true
-                                        },
-                                        onDeleteAssignment = vm::deleteAssignment,
-                                        onAddResource = {
-                                            editingResource = null
-                                            showResourceForm = true
-                                        },
-                                        onEditResource = {
-                                            editingResource = it
-                                            showResourceForm = true
-                                        },
-                                        onDeleteResource = vm::deleteResource
-                                    )
+                                        ChapterTab.ADMIN -> AdminScreen(
+                                            isAdmin = isAdmin,
+                                            members = members,
+                                            meetings = meetings,
+                                            events = events,
+                                            assignments = assignments,
+                                            resources = resources,
+                                            currentUserId = currentUserId,
+                                            meetingCodes = meetingCodes,
+                                            memberReview = memberReview,
+                                            onApproveMember = vm::approveMember,
+                                            onLinkRosterEntry = vm::linkRosterEntry,
+                                            onSeedStarterData = vm::initializeStarterChapterData,
+                                            onAddMember = {
+                                                editingMember = null
+                                                showMemberForm = true
+                                            },
+                                            onEditMember = {
+                                                editingMember = it
+                                                showMemberForm = true
+                                            },
+                                            onRemoveMember = vm::removeMember,
+                                            onAddMeeting = {
+                                                editingMeeting = null
+                                                showMeetingForm = true
+                                            },
+                                            onEditMeeting = {
+                                                editingMeeting = it
+                                                showMeetingForm = true
+                                            },
+                                            onToggleMeetingLive = { mtg ->
+                                                val next = if (mtg.statusEnum == MeetingStatus.LIVE) MeetingStatus.CLOSED else MeetingStatus.LIVE
+                                                vm.updateMeetingStatus(mtg.id, next)
+                                            },
+                                            onDeleteMeeting = vm::deleteMeeting,
+                                            onAddEvent = {
+                                                editingEvent = null
+                                                showEventForm = true
+                                            },
+                                            onEditEvent = {
+                                                editingEvent = it
+                                                showEventForm = true
+                                            },
+                                            onDeleteEvent = vm::deleteEvent,
+                                            onAddAssignment = {
+                                                editingAssignment = null
+                                                presetEventForAssignment = null
+                                                showAssignmentForm = true
+                                            },
+                                            onEditAssignment = {
+                                                editingAssignment = it
+                                                presetEventForAssignment = null
+                                                showAssignmentForm = true
+                                            },
+                                            onDeleteAssignment = vm::deleteAssignment,
+                                            onAddResource = {
+                                                editingResource = null
+                                                showResourceForm = true
+                                            },
+                                            onEditResource = {
+                                                editingResource = it
+                                                showResourceForm = true
+                                            },
+                                            onDeleteResource = vm::deleteResource,
+                                            adminTools = {
+                                                PageLinks(ChapterPage.entries.filter { it.adminOnly }) { openPage = it }
+                                            }
+                                        )
+                                    }
                                 }
                             }
 
-                            if (isBusy) {
+                            if (isBusy || isCommunityBusy) {
                                 LinearProgressIndicator(
                                     color = GeekTeal,
                                     modifier = Modifier.align(Alignment.TopCenter)
@@ -545,9 +654,9 @@ private fun ApprovedChapterShell(
                     contact = ownContact,
                     fallbackEmail = firebaseUser.email.orEmpty(),
                     onDismiss = { showProfileSheet = false },
-                    onSave = { name, domain, year, bio, github, linkedin, discord, skills, phone, email ->
+                    onSave = { name, domain, year, bio, github, linkedin, discord, skills, phone, email, alumniNote ->
                         vm.updateOwnProfile(
-                            name, domain, year, bio, github, linkedin, discord, skills, phone, email
+                            name, domain, year, bio, github, linkedin, discord, skills, phone, email, alumniNote
                         ) { showProfileSheet = false }
                     }
                 )
@@ -558,9 +667,9 @@ private fun ApprovedChapterShell(
                     existing = editingMember,
                     existingContact = editingMember?.let { adminContactsMap[it.id] },
                     onDismiss = { showMemberForm = false },
-                    onSave = { id, name, tier, role, domain, status, year, bio, gh, li, dc, skills, email, phone ->
+                    onSave = { id, name, tier, role, domain, status, year, bio, gh, li, dc, skills, email, phone, lead ->
                         vm.saveMemberByAdmin(
-                            id, name, tier, role, domain, status, year, bio, gh, li, dc, skills, email, phone
+                            id, name, tier, role, domain, status, year, bio, gh, li, dc, skills, email, phone, lead
                         ) { showMemberForm = false }
                     }
                 )
@@ -570,9 +679,10 @@ private fun ApprovedChapterShell(
                 MeetingFormSheet(
                     existing = editingMeeting,
                     existingCode = editingMeeting?.let { meetingCodes[it.id] },
+                    allowedDomains = chapterData.manageableDomains,
                     onDismiss = { showMeetingForm = false },
-                    onSave = { id, title, agenda, date, venue, type, code, status ->
-                        vm.saveMeeting(id, title, agenda, date, venue, type, code, status) {
+                    onSave = { id, title, agenda, date, venue, type, code, status, startsAt, domain ->
+                        vm.saveMeeting(id, title, agenda, date, venue, type, code, status, startsAt, domain) {
                             showMeetingForm = false
                         }
                     }
@@ -586,9 +696,9 @@ private fun ApprovedChapterShell(
                     defaultLeadUid = currentUserId,
                     defaultLeadName = currentMember?.displayName ?: firebaseUser.displayName ?: "Chapter Lead",
                     onDismiss = { showEventForm = false },
-                    onSave = { id, title, subtitle, desc, date, venue, type, status, leadUid, leadName, progress ->
+                    onSave = { id, title, subtitle, desc, date, venue, type, status, leadUid, leadName, progress, startsAt, registrationOpen ->
                         vm.saveEvent(
-                            id, title, subtitle, desc, date, venue, type, status, leadUid, leadName, progress
+                            id, title, subtitle, desc, date, venue, type, status, leadUid, leadName, progress, startsAt, registrationOpen
                         ) { showEventForm = false }
                     }
                 )
@@ -600,9 +710,10 @@ private fun ApprovedChapterShell(
                     presetEvent = presetEventForAssignment,
                     events = events,
                     members = members,
+                    allowedDomains = chapterData.manageableDomains,
                     onDismiss = { showAssignmentForm = false },
-                    onSave = { id, event, member, roleTitle, taskDesc, status ->
-                        vm.saveAssignment(id, event, member, roleTitle, taskDesc, status) {
+                    onSave = { id, event, member, roleTitle, taskDesc, status, domain, dueAt ->
+                        vm.saveAssignment(id, event, member, roleTitle, taskDesc, status, domain, dueAt) {
                             showAssignmentForm = false
                         }
                     }
@@ -623,9 +734,11 @@ private fun ApprovedChapterShell(
                 ProjectFormSheet(
                     existing = editingProject,
                     isAdmin = isAdmin,
+                    members = members,
+                    currentUserId = currentUserId,
                     onDismiss = { showProjectForm = false },
-                    onSave = { id, title, summary, stack, repo, demo, status, featured ->
-                        vm.saveProject(id, title, summary, stack, repo, demo, status, featured) {
+                    onSave = { id, title, summary, stack, repo, demo, status, featured, collaborators, looking, note ->
+                        vm.saveProject(id, title, summary, stack, repo, demo, status, featured, collaborators, looking, note) {
                             showProjectForm = false
                         }
                     }

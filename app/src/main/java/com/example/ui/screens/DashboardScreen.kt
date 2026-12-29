@@ -73,6 +73,7 @@ import com.example.ui.components.MonoTag
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.StatusPill
 import com.example.ui.components.TierBadge
+import com.example.ui.components.formatWhen
 import com.example.ui.theme.GeekOrange
 import com.example.ui.theme.GeekOrangeContainer
 import com.example.ui.theme.GeekTeal
@@ -103,7 +104,8 @@ fun DashboardScreen(
     onNavigateAdmin: () -> Unit,
     onOpenCheckIn: (Meeting) -> Unit,
     onUpdateMyTask: (EventAssignment) -> Unit,
-    onOpenEvent: (ChapterEvent) -> Unit
+    onOpenEvent: (ChapterEvent) -> Unit,
+    homeTools: @Composable () -> Unit
 ) {
     val uriHandler = LocalUriHandler.current
     val liveMeeting = stats.liveMeeting
@@ -382,6 +384,8 @@ fun DashboardScreen(
             }
         }
 
+        item { homeTools() }
+
         // Admin Shortcut Banner
         if (isAdmin) {
             item {
@@ -475,6 +479,7 @@ fun DashboardScreen(
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
+                        task.dueAt?.let { Text("Due ${formatWhen(it)}", style = MaterialTheme.typography.bodySmall, color = GeekOrange) }
                     }
                 }
             }

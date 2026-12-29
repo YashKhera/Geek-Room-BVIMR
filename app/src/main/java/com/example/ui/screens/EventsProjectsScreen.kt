@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -72,6 +73,7 @@ import com.example.ui.components.MonoTag
 import com.example.ui.components.ProjectStatusBadge
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.StatusPill
+import com.example.ui.components.formatWhen
 import com.example.ui.theme.GeekOrange
 import com.example.ui.theme.GeekOrangeContainer
 import com.example.ui.theme.GeekTeal
@@ -81,6 +83,8 @@ import com.example.ui.theme.GeekTeal
 fun EventsProjectsScreen(
     currentUserId: String,
     isAdmin: Boolean,
+    leadDomain: String,
+    memberNames: Map<String, String>,
     events: List<ChapterEvent>,
     assignments: List<EventAssignment>,
     projects: List<MemberProject>,
@@ -95,8 +99,11 @@ fun EventsProjectsScreen(
     onCreateProject: () -> Unit,
     onEditProject: (MemberProject) -> Unit,
     onToggleFeatured: (MemberProject) -> Unit,
-    onDeleteProject: (String) -> Unit
+    onDeleteProject: (String) -> Unit,
+    eventTools: @Composable (ChapterEvent) -> Unit
 ) {
+    fun canManage(assignment: EventAssignment) = isAdmin || (leadDomain.isNotBlank() && assignment.domain == leadDomain)
+    var onlyOpenTeams by remember { mutableStateOf(false) }
     var selectedTab by remember { mutableIntStateOf(0) }
     var activeEvent by remember(initialSelectedEvent) { mutableStateOf(initialSelectedEvent) }
     val tabs = listOf("Events & Roles", "Projects")
@@ -253,7 +260,14 @@ fun EventsProjectsScreen(
                             contentPadding = PaddingValues(bottom = 84.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            items(projects, key = { it.id }) { proj ->
+                            item {
+                                FilterChip(
+                                    selected = onlyOpenTeams,
+                                    onClick = { onlyOpenTeams = !onlyOpenTeams },
+                                    label = { Text("Looking for teammates (${projects.count { it.lookingForTeammates }})") }
+                                )
+                            }
+                            items(projects.filter { !onlyOpenTeams || it.lookingForTeammates }, key = { it.id }) { proj ->
                                 val canEdit = isAdmin || proj.ownerUid == currentUserId
                                 Surface(
                                     shape = RoundedCornerShape(18.dp),
@@ -305,6 +319,17 @@ fun EventsProjectsScreen(
                                         }
                                         Text(proj.title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
                                         Text(proj.summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        val collaborators = proj.collaboratorUids.mapNotNull { memberNames[it] }
+                                        if (collaborators.isNotEmpty()) {
+                                            Text("With ${collaborators.joinToString(", ")}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                        if (proj.lookingForTeammates) {
+                                            Text(
+                                                "Looking for teammates" + if (proj.teammateNote.isBlank()) "" else ": ${proj.teammateNote}",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = GeekOrange
+                                            )
+                                        }
                                         FlowRow(
                                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                                             verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -435,7 +460,9 @@ fun EventsProjectsScreen(
                     }
                 }
 
-                if (isAdmin) {
+                item { eventTools(freshEvent) }
+
+                if (isAdmin || leadDomain.isNotBlank()) {
                     item {
                         Button(
                             onClick = { onMapRoleForEvent(freshEvent) },
@@ -474,8 +501,8 @@ fun EventsProjectsScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(14.dp))
-                                .clickable(enabled = isAdmin || isMine) {
-                                    if (isAdmin) onEditAssignment(item) else onUpdateMyTask(item)
+                                .clickable(enabled = canManage(item) || isMine) {
+                                    if (canManage(item)) onEditAssignment(item) else onUpdateMyTask(item)
                                 }
                         ) {
                             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -491,7 +518,8 @@ fun EventsProjectsScreen(
                                     ContributionBadge(item.statusEnum)
                                 }
                                 Text(item.taskDescription, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                if (isAdmin) {
+                                item.dueAt?.let { Text("Due ${formatWhen(it)}", style = MaterialTheme.typography.bodySmall, color = GeekOrange) }
+                                if (canManage(item)) {
                                     Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
                                         IconButton(onClick = { onEditAssignment(item) }) {
                                             Icon(Icons.Rounded.Edit, contentDescription = "Edit assignment")

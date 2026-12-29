@@ -62,7 +62,7 @@ fun handleFirestoreError(
 
 fun friendlyFirestoreMessage(error: Throwable, fallback: String): String {
     // Our own validation messages are already written for the user.
-    if (error is IllegalStateException || error is IllegalArgumentException) {
+    if (error !is CancellationException && (error is IllegalStateException || error is IllegalArgumentException)) {
         return error.message.orEmpty().ifBlank { fallback }
     }
     val root = generateSequence(error) { it.cause }

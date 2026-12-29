@@ -347,3 +347,235 @@ test("Events & assignments: admin creates, assigned member updates only task sta
   await assertSucceeds(aliceDb.collection("events").where("chapterId", "==", "bvimr").get());
   await assertFails(aliceDb.collection("events").get());
 });
+
+// ---------------------------------------------------------------------------
+// Chapter tools
+// ---------------------------------------------------------------------------
+const LEAD = "lead_app";
+const seedLead = () =>
+  seed({ [`members/${LEAD}`]: profile(LEAD, { status: "ACTIVE", domain: "APP_DEV", leadDomain: "APP_DEV" }) });
+const chapterEvent = (overrides = {}) => ({
+  chapterId: "bvimr", title: "Hack Day", description: "Flagship", eventDateLabel: "1 Mar", venue: "Hall",
+  eventType: "HACKATHON", status: "UPCOMING", leadUid: ADMIN_UID, leadName: "Yash", progressPercent: 5,
+  createdByUid: ADMIN_UID, createdAt: past(), updatedAt: past(), ...overrides,
+});
+const registration = (uid, overrides = {}) => ({
+  eventId: "e1", eventTitle: "Hack Day", eventDateLabel: "1 Mar", uid, name: "Guest Person",
+  email: `${uid}@example.edu`, phone: "", college: "Other College", passToken: "a".repeat(24),
+  checkedIn: false, createdAt: past(), updatedAt: past(), ...overrides,
+});
+
+test("Members cannot make themselves a domain lead; admins can", async () => {
+  await seedMembers("ACTIVE", MEMBER_UID);
+  const mine = userContext(MEMBER_UID).firestore().doc(`members/${MEMBER_UID}`);
+  await assertFails(mine.update({ leadDomain: "APP_DEV", updatedAt: past() }));
+  await assertSucceeds(mine.update({ alumniNote: "SDE at Example", updatedAt: past() }));
+  await assertFails(
+    userContext("fresh").firestore().doc("members/fresh").set(profile("fresh", { leadDomain: "APP_DEV" }))
+  );
+  await assertSucceeds(
+    adminContext().firestore().doc(`members/${MEMBER_UID}`).update({ leadDomain: "WEB_DEV", updatedAt: past() })
+  );
+});
+
+test("Domain leads run their own domain's meetings and no others", async () => {
+  await seedLead();
+  await seedMembers("ACTIVE", MEMBER_UID);
+  await seed({
+    "meetings/web": meeting({ domain: "WEB_DEV" }), "meetings/all": meeting(),
+    "meeting_codes/web": { code: "WEB234", domain: "WEB_DEV", updatedAt: past() },
+    "meeting_codes/all": { code: "ALL234", domain: "", updatedAt: past() },
+  });
+  const db = userContext(LEAD).firestore();
+  const create = (id, domain, codeDomain = domain) => {
+    const batch = db.batch();
+    batch.set(db.doc(`meetings/${id}`), meeting({ domain, createdByUid: LEAD, startsAt: new Date(Date.now() + 86400000) }));
+    batch.set(db.doc(`meeting_codes/${id}`), { code: "APP234", previousCode: "", domain: codeDomain, updatedAt: past() });
+    return batch.commit();
+  };
+  await assertSucceeds(create("app", "APP_DEV"));
+  await assertFails(create("x1", "WEB_DEV"));
+  await assertFails(create("x2", ""));
+  await assertFails(db.doc("meeting_codes/all").set({ code: "HACKED", domain: "APP_DEV", updatedAt: past() }));
+
+  await assertSucceeds(db.collection("meeting_codes").where("domain", "==", "APP_DEV").get());
+  await assertSucceeds(db.doc("meeting_codes/app").get());
+  await assertFails(db.doc("meeting_codes/web").get());
+  await assertFails(db.collection("meeting_codes").get());
+  await assertFails(userContext(MEMBER_UID).firestore().doc("meeting_codes/app").get());
+
+  await assertSucceeds(db.doc("meetings/app").update({ minutes: "We met.", updatedAt: past() }));
+  await assertFails(db.doc("meetings/app").update({ domain: "WEB_DEV", updatedAt: past() }));
+  await assertFails(db.doc("meetings/web").update({ minutes: "Nope", updatedAt: past() }));
+  await assertFails(db.doc("meetings/all").delete());
+
+  const mark = (meetingId) =>
+    db.doc(`attendance/${meetingId}_${MEMBER_UID}`).set(
+      attendance(MEMBER_UID, { meetingId, checkInMethod: "ADMIN", markedByUid: LEAD })
+    );
+  await assertSucceeds(mark("app"));
+  await assertFails(mark("web"));
+  await assertSucceeds(
+    db.doc(`attendance/app_${MEMBER_UID}`).update({ status: "LATE", markedByUid: LEAD, updatedAt: past() })
+  );
+  const remove = db.batch();
+  remove.delete(db.doc("meetings/app"));
+  remove.delete(db.doc("meeting_codes/app"));
+  await assertSucceeds(remove.commit());
+});
+
+test("Domain leads assign tasks in their own domain only", async () => {
+  await seedLead();
+  await seed({ "events/e1": chapterEvent() });
+  const db = userContext(LEAD).firestore();
+  const task = (domain) => ({
+    chapterId: "bvimr", eventId: "e1", eventTitle: "Hack Day", memberUid: MEMBER_UID, memberName: "Alice",
+    roleTitle: "Dev", taskDescription: "Build it", contributionStatus: "ASSIGNED", assignedByUid: LEAD,
+    domain, dueAt: new Date(Date.now() + 86400000), createdAt: past(), updatedAt: past(),
+  });
+  await assertSucceeds(db.doc("event_assignments/a").set(task("APP_DEV")));
+  await assertFails(db.doc("event_assignments/b").set(task("WEB_DEV")));
+  await assertFails(db.doc("event_assignments/c").set(task("")));
+  await assertSucceeds(db.doc("event_assignments/a").update({ roleTitle: "Lead dev", updatedAt: past() }));
+  await assertFails(db.doc("event_assignments/a").update({ domain: "WEB_DEV", updatedAt: past() }));
+  await assertSucceeds(db.doc("event_assignments/a").delete());
+});
+
+test("The previous rotating code still works; older ones do not", async () => {
+  await seedMembers("ACTIVE", MEMBER_UID, OTHER_UID);
+  await seed({
+    "meetings/mtg_1": meeting(),
+    "meeting_codes/mtg_1": { code: "NEW234", previousCode: "PREV23", domain: "", updatedAt: past() },
+  });
+  await assertSucceeds(checkIn(MEMBER_UID, "PREV23"));
+  await assertFails(checkIn(OTHER_UID, "OLD234"));
+  await assertSucceeds(checkIn(OTHER_UID, "NEW234"));
+});
+
+test("Outsiders can see and register for open events only", async () => {
+  await seed({
+    "events/e1": chapterEvent({ registrationOpen: true }),
+    "events/e2": chapterEvent({ registrationOpen: false }),
+    "events/e3": chapterEvent(),
+  });
+  const db = userContext("guest").firestore();
+  await assertSucceeds(db.collection("events").where("registrationOpen", "==", true).get());
+  await assertFails(db.collection("events").where("chapterId", "==", "bvimr").get());
+  await assertFails(db.doc("events/e2").get());
+  await assertFails(db.doc("events/e3").get());
+
+  const mine = db.doc("registrations/e1_guest");
+  await assertFails(mine.set(registration("guest", { checkedIn: true })));
+  await assertFails(mine.set(registration("guest", { email: "other@example.edu" })));
+  await assertFails(mine.set(registration("guest", { eventTitle: "Fake" })));
+  await assertFails(db.doc("registrations/e2_guest").set(registration("guest", { eventId: "e2" })));
+  await assertSucceeds(mine.set(registration("guest")));
+  await assertSucceeds(db.collection("registrations").where("uid", "==", "guest").get());
+  await assertFails(mine.update({ checkedIn: true, updatedAt: past() }));
+
+  await assertFails(userContext("nosy").firestore().doc("registrations/e1_guest").get());
+  await seedMembers("ACTIVE", MEMBER_UID);
+  const member = userContext(MEMBER_UID).firestore();
+  await assertFails(member.collection("registrations").where("eventId", "==", "e1").get());
+
+  const admin = adminContext().firestore();
+  await assertSucceeds(admin.collection("registrations").where("eventId", "==", "e1").get());
+  await assertSucceeds(admin.doc("registrations/e1_guest").update({ checkedIn: true, updatedAt: past() }));
+  await assertFails(mine.delete());
+});
+
+test("Feedback: checked-in attendees, or members once the event is over", async () => {
+  await seedMembers("ACTIVE", MEMBER_UID);
+  await seed({
+    "events/e1": chapterEvent(), "events/done": chapterEvent({ status: "COMPLETED" }),
+    "registrations/e1_guest": registration("guest", { checkedIn: true }),
+    "registrations/e1_noshow": registration("noshow"),
+  });
+  const send = (uid, eventId, overrides = {}) =>
+    userContext(uid).firestore().doc(`event_feedback/${eventId}_${uid}`)
+      .set({ eventId, uid, rating: 5, comment: "Great", updatedAt: past(), ...overrides });
+  await assertSucceeds(send("guest", "e1"));
+  await assertFails(send("noshow", "e1"));
+  await assertFails(send("guest", "done"));
+  await assertFails(send(MEMBER_UID, "e1"));
+  await assertSucceeds(send(MEMBER_UID, "done"));
+  await assertFails(send(MEMBER_UID, "done", { rating: 6 }));
+  await assertFails(userContext(MEMBER_UID).firestore().doc("event_feedback/e1_guest").get());
+  await assertSucceeds(userContext(MEMBER_UID).firestore().doc(`event_feedback/done_${MEMBER_UID}`).get());
+  await assertSucceeds(adminContext().firestore().collection("event_feedback").where("eventId", "==", "e1").get());
+});
+
+test("Announcements: admins anywhere, leads in their domain, everyone approved reads", async () => {
+  await seedLead();
+  await seedMembers("ACTIVE", MEMBER_UID);
+  const post = (ctx, uid, id, domain) =>
+    ctx.firestore().doc(`announcements/${id}`).set({
+      title: "Hello", body: "News", domain, pinned: false, createdByUid: uid, createdByName: "A",
+      createdAt: past(), updatedAt: past(),
+    });
+  await assertSucceeds(post(adminContext(), ADMIN_UID, "a", ""));
+  await assertSucceeds(post(userContext(LEAD), LEAD, "b", "APP_DEV"));
+  await assertFails(post(userContext(LEAD), LEAD, "c", ""));
+  await assertFails(post(userContext(MEMBER_UID), MEMBER_UID, "d", "APP_DEV"));
+  await assertSucceeds(
+    userContext(MEMBER_UID).firestore().collection("announcements").where("createdAt", ">", new Date(0)).get()
+  );
+  await assertFails(userContext("guest").firestore().collection("announcements").get());
+  await assertFails(userContext(LEAD).firestore().doc("announcements/a").delete());
+});
+
+test("RSVPs, gallery and core team history", async () => {
+  await seedMembers("ACTIVE", MEMBER_UID, OTHER_UID);
+  await seed({ "meetings/mtg_1": meeting() });
+  const db = userContext(MEMBER_UID).firestore();
+  const rsvp = { meetingId: "mtg_1", memberUid: MEMBER_UID, memberName: "Alice", response: "GOING", updatedAt: past() };
+  await assertSucceeds(db.doc(`rsvps/mtg_1_${MEMBER_UID}`).set(rsvp));
+  await assertSucceeds(db.doc(`rsvps/mtg_1_${MEMBER_UID}`).set({ ...rsvp, response: "MAYBE" }));
+  await assertFails(db.doc(`rsvps/mtg_1_${OTHER_UID}`).set({ ...rsvp, memberUid: OTHER_UID }));
+  await assertSucceeds(db.collection("rsvps").where("meetingId", "==", "mtg_1").get());
+  await assertSucceeds(db.collection("meetings").where("startsAt", ">", new Date()).get());
+
+  const photo = { title: "Day 1", url: "https://x.com/a.jpg", eventTitle: "", addedByUid: MEMBER_UID, addedByName: "Alice", createdAt: past() };
+  await assertSucceeds(db.doc("gallery/g1").set(photo));
+  await assertFails(db.doc("gallery/g2").set({ ...photo, url: "javascript:alert(1)" }));
+  await assertFails(userContext(OTHER_UID).firestore().doc("gallery/g1").delete());
+  await assertSucceeds(db.doc("gallery/g1").delete());
+
+  const team = { label: "2026-27", team: ["Yash, Lead"], createdByUid: ADMIN_UID, createdAt: past() };
+  await assertSucceeds(adminContext().firestore().doc("core_teams/t").set(team));
+  await assertSucceeds(db.collection("core_teams").get());
+  await assertFails(db.doc("core_teams/u").set({ ...team, createdByUid: MEMBER_UID }));
+});
+
+test("Money and the activity log are admin-only, and the log cannot be changed", async () => {
+  await seedLead();
+  await seedMembers("ACTIVE", MEMBER_UID);
+  const { serverTimestamp } = require("firebase/firestore");
+  const admin = adminContext().firestore();
+  const member = userContext(MEMBER_UID).firestore();
+  const entry = { eventId: "e1", kind: "EXPENSE", title: "Pizza", amountPaise: 125050, createdByUid: ADMIN_UID, createdByName: "Yash", createdAt: past() };
+  await assertSucceeds(admin.doc("finance_entries/f1").set(entry));
+  await assertFails(admin.doc("finance_entries/f2").set({ ...entry, amountPaise: 12.5 }));
+  await assertFails(admin.doc("finance_entries/f1").update({ amountPaise: 1 }));
+  await assertFails(member.collection("finance_entries").where("eventId", "==", "e1").get());
+
+  const log = (uid) => ({ actorUid: uid, actorName: "A", action: "Did a thing", createdAt: serverTimestamp() });
+  await assertSucceeds(admin.doc("activity_log/l1").set(log(ADMIN_UID)));
+  await assertSucceeds(userContext(LEAD).firestore().doc("activity_log/l2").set(log(LEAD)));
+  await assertFails(member.doc("activity_log/l3").set(log(MEMBER_UID)));
+  await assertFails(admin.doc("activity_log/l4").set({ ...log(ADMIN_UID), createdAt: past() }));
+  await assertFails(admin.doc("activity_log/l1").delete());
+  await assertFails(member.collection("activity_log").get());
+});
+
+test("Projects can list collaborators and ask for teammates", async () => {
+  await seedMembers("ACTIVE", MEMBER_UID);
+  const project = {
+    chapterId: "bvimr", ownerUid: MEMBER_UID, ownerName: "Alice", title: "App", summary: "An app", techStack: [],
+    status: "PLANNING", featured: false, collaboratorUids: [OTHER_UID], lookingForTeammates: true,
+    teammateNote: "Need a designer", createdAt: past(), updatedAt: past(),
+  };
+  const ref = userContext(MEMBER_UID).firestore().doc("projects/p1");
+  await assertSucceeds(ref.set(project));
+  await assertSucceeds(ref.update({ lookingForTeammates: false, updatedAt: past() }));
+});
