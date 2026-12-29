@@ -23,9 +23,9 @@ import com.example.data.MemberProject
 import com.example.data.MemberReview
 import com.example.data.MemberStatus
 import com.example.data.MemberTier
+import com.example.data.OwnProfile
 import com.example.data.ProjectStatus
 import com.example.data.ResourceCategory
-import com.example.data.OwnProfile
 import com.example.data.UiState
 import com.example.data.attendanceSummaries
 import com.example.data.buildMemberReview
@@ -49,6 +49,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -105,11 +106,11 @@ class ChapterViewModel(
     private val _feedback = MutableSharedFlow<FeedbackMessage>(extraBufferCapacity = 8)
     val feedback: SharedFlow<FeedbackMessage> = _feedback.asSharedFlow()
 
-    private val _isDarkTheme = MutableStateFlow(true)
-    val isDarkTheme: StateFlow<Boolean> = _isDarkTheme.asStateFlow()
+    private val retries = MutableSharedFlow<Unit>()
 
-    fun toggleTheme() {
-        _isDarkTheme.value = !_isDarkTheme.value
+    /** Asks again for the lists that failed. The ones that loaded are left alone. */
+    fun retryFailed() {
+        viewModelScope.launch { retries.emit(Unit) }
     }
 
     private val profileSetup = MutableStateFlow<ProfileSetup>(ProfileSetup.Running)
@@ -328,14 +329,16 @@ class ChapterViewModel(
 
     private fun <T> Flow<T>.asUiState(label: String): StateFlow<UiState<T>> =
         this.map<T, UiState<T>> { UiState.Success(it) }
-            .catch { error ->
-                val firestoreError = generateSequence(error) { it.cause }
+            .retryWhen { error, _ ->
+                if (error.isPlainCancellation()) return@retryWhen false
+                val rootError = generateSequence(error) { it.cause }
                     .filterIsInstance<FirebaseFirestoreException>()
-                    .firstOrNull()
-                if (firestoreError == null && error is CancellationException) throw error
-                val rootError = firestoreError ?: error
+                    .firstOrNull() ?: error
                 Log.w(TAG, "Error observing $label", rootError)
                 emit(UiState.Error(friendlyFirestoreMessage(rootError, "Failed to load $label.")))
+                retries.first()
+                emit(UiState.Loading)
+                true
             }
             .stateIn(
                 scope = viewModelScope,

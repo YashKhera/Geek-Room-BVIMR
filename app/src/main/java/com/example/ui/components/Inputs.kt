@@ -11,16 +11,12 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
@@ -40,6 +36,11 @@ import com.example.data.MemberProfile
 import com.example.data.domainLabel
 import com.example.data.localDateToUtcMidnight
 import com.example.data.utcMidnightToLocal
+import com.example.ui.room.FieldLabel
+import com.example.ui.room.RoomChip
+import com.example.ui.room.RoomChoices
+import com.example.ui.room.RoomField
+import com.example.ui.room.RoomQuietButton
 import com.google.firebase.Timestamp
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
@@ -59,16 +60,11 @@ fun formatWhen(at: Timestamp): String =
 /** Domain choices as chips. An empty string stands for the whole chapter. */
 @Composable
 fun DomainChips(label: String, options: List<String>, selected: String, blankLabel: String? = null, onSelect: (String) -> Unit) {
-    Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        options.forEach { domain ->
-            FilterChip(
-                selected = selected == domain,
-                onClick = { onSelect(domain) },
-                label = { Text(if (domain.isEmpty() && blankLabel != null) blankLabel else domainLabel(domain)) }
-            )
-        }
-    }
+    RoomChoices(
+        options, selected,
+        text = { if (it.isEmpty() && blankLabel != null) blankLabel else domainLabel(it) },
+        label = label, onSelect = onSelect
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -79,11 +75,9 @@ fun DateTimeField(label: String, value: Timestamp?, emptyText: String = "Choose 
     val current = remember(value) { Calendar.getInstance().apply { if (value != null) time = value.toDate() } }
 
     Column {
-        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        FieldLabel(label, Modifier.padding(bottom = 6.dp))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { pickingDate = true }, modifier = Modifier.weight(1f)) {
-                Text(value?.let(::formatWhen) ?: emptyText)
-            }
+            RoomQuietButton(value?.let(::formatWhen) ?: emptyText, Modifier.weight(1f)) { pickingDate = true }
             if (value != null) TextButton(onClick = { onChange(null) }) { Text("Clear") }
         }
     }
@@ -133,23 +127,27 @@ fun MemberMultiPicker(label: String, members: List<MemberProfile>, selected: Lis
     val shown = members.filter { it.id in selected } + members.filter {
         it.id !in selected && query.isNotBlank() && it.displayName.contains(query.trim(), ignoreCase = true)
     }.take(8)
-    OutlinedTextField(
-        value = query,
-        onValueChange = { query = it },
-        label = { Text(label) },
-        placeholder = { Text("Type a name") },
-        singleLine = true,
-        modifier = Modifier.fillMaxWidth()
-    )
-    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    RoomField(label, query, hint = "Type a name") { query = it }
+    if (shown.isNotEmpty()) Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         shown.forEach { member ->
             val isSelected = member.id in selected
-            FilterChip(
-                selected = isSelected,
-                enabled = isSelected || selected.size < max,
-                onClick = { onChange(if (isSelected) selected - member.id else selected + member.id) },
-                label = { Text(member.displayName) }
-            )
+            RoomChip(member.displayName, isSelected, enabled = isSelected || selected.size < max) {
+                onChange(if (isSelected) selected - member.id else selected + member.id)
+            }
+        }
+    }
+}
+
+/** Picks one person: type to narrow the list, or scroll through everyone. */
+@Composable
+fun MemberPicker(label: String, members: List<MemberProfile>, selectedId: String?, onSelect: (MemberProfile) -> Unit) {
+    var query by remember { mutableStateOf("") }
+    val shown = members.filter { it.id == selectedId } +
+        members.filter { it.id != selectedId && it.displayName.contains(query.trim(), ignoreCase = true) }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        RoomField(label, query, hint = "Type a name") { query = it }
+        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            shown.forEach { RoomChip(it.displayName, it.id == selectedId) { onSelect(it) } }
         }
     }
 }

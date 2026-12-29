@@ -1,9 +1,8 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -12,82 +11,77 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AssignmentInd
-import androidx.compose.material.icons.rounded.Code
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Event
-import androidx.compose.material.icons.rounded.LocationOn
-import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material.icons.rounded.StarBorder
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material.icons.outlined.Star
+import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.example.data.ChapterEvent
 import com.example.data.EventAssignment
 import com.example.data.MemberProject
-import com.example.ui.components.BrandedProgressBar
-import com.example.ui.components.ContributionBadge
-import com.example.ui.components.EmptyStateCard
-import com.example.ui.components.EventStatusBadge
-import com.example.ui.components.MemberAvatar
-import com.example.ui.components.MonoTag
-import com.example.ui.components.ProjectStatusBadge
-import com.example.ui.components.SectionHeader
-import com.example.ui.components.StatusPill
+import com.example.data.ProjectStatus
 import com.example.ui.components.formatWhen
-import com.example.ui.theme.GeekOrange
-import com.example.ui.theme.GeekOrangeContainer
-import com.example.ui.theme.GeekTeal
+import com.example.ui.room.Arrival
+import com.example.ui.room.BuildBox
+import com.example.ui.room.ChapterArrival
+import com.example.ui.room.DeleteButton
+import com.example.ui.room.EditButton
+import com.example.ui.room.ListPadding
+import com.example.ui.room.Pennant
+import com.example.ui.room.PersonTag
+import com.example.ui.room.ReadyBar
+import com.example.ui.room.RoomArt
+import com.example.ui.room.RoomBottomSheet
+import com.example.ui.room.RoomChip
+import com.example.ui.room.RoomDivider
+import com.example.ui.room.RoomFab
+import com.example.ui.room.RoomNote
+import com.example.ui.room.RoomPage
+import com.example.ui.room.RoomQuietButton
+import com.example.ui.room.RoomRow
+import com.example.ui.room.RoomSwitcher
+import com.example.ui.room.RoomTag
+import com.example.ui.room.RowActions
+import com.example.ui.room.SheetHeading
+import com.example.ui.room.SheetText
+import com.example.ui.room.StatusTag
+import com.example.ui.room.Tone
+import com.example.ui.room.largeText
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+private val HubTabs = listOf("Events & Roles", "Projects")
+
 @Composable
 fun EventsProjectsScreen(
     currentUserId: String,
     isAdmin: Boolean,
     leadDomain: String,
+    arrived: ChapterArrival,
     memberNames: Map<String, String>,
     events: List<ChapterEvent>,
     assignments: List<EventAssignment>,
     projects: List<MemberProject>,
+    showProjects: Boolean,
+    onShowProjects: (Boolean) -> Unit,
     initialSelectedEvent: ChapterEvent? = null,
     onClearInitialEvent: () -> Unit = {},
     onCreateEvent: () -> Unit,
@@ -103,438 +97,234 @@ fun EventsProjectsScreen(
     eventTools: @Composable (ChapterEvent) -> Unit
 ) {
     fun canManage(assignment: EventAssignment) = isAdmin || (leadDomain.isNotBlank() && assignment.domain == leadDomain)
-    var onlyOpenTeams by remember { mutableStateOf(false) }
-    var selectedTab by remember { mutableIntStateOf(0) }
     var activeEvent by remember(initialSelectedEvent) { mutableStateOf(initialSelectedEvent) }
-    val tabs = listOf("Events & Roles", "Projects")
+    val deletion = rememberDeleteQuestion()
 
-    Scaffold(
-        containerColor = Color.Transparent,
-        floatingActionButton = {
-            if (selectedTab == 0 && isAdmin) {
-                FloatingActionButton(
-                    onClick = onCreateEvent,
-                    containerColor = GeekOrange,
-                    contentColor = Color(0xFF280E00),
-                    modifier = Modifier.testTag("create_event_fab")
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = "Create event")
-                }
-            } else if (selectedTab == 1) {
-                FloatingActionButton(
-                    onClick = onCreateProject,
-                    containerColor = GeekTeal,
-                    contentColor = Color(0xFF041D21),
-                    modifier = Modifier.testTag("create_project_fab")
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = "Publish project")
-                }
-            }
+    RoomPage(
+        title = if (showProjects) "Projects" else "Events",
+        controls = {
+            RoomSwitcher(
+                HubTabs, HubTabs[if (showProjects) 1 else 0], { it },
+                modifier = Modifier.padding(horizontal = 16.dp),
+                tag = { Modifier.testTag("hub_tab_${HubTabs.indexOf(it)}") }
+            ) { onShowProjects(it == HubTabs[1]) }
+        },
+        controlsBeside = true,
+        fab = when {
+            showProjects -> { { RoomFab("New project", Modifier.testTag("create_project_fab"), onCreateProject) } }
+            isAdmin -> { { RoomFab("New event", Modifier.testTag("create_event_fab"), onCreateEvent) } }
+            else -> null
         }
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Column {
-                Text(
-                    text = if (selectedTab == 0) "Events & Role Map" else "Member Projects",
-                    style = MaterialTheme.typography.headlineLarge,
-                    color = MaterialTheme.colorScheme.onBackground
+    ) {
+        AnimatedContent(targetState = showProjects, label = "events_projects_tab") { projectsShown ->
+            when {
+                !(if (projectsShown) arrived.projects else arrived.events).complete ->
+                    WaitingNote(if (projectsShown) arrived.projects else arrived.events)
+                projectsShown -> ProjectList(
+                    projects, memberNames,
+                    canEdit = { isAdmin || it.ownerUid == currentUserId },
+                    onToggleFeatured = if (isAdmin) onToggleFeatured else null,
+                    onEdit = onEditProject,
+                    onDelete = { deletion.ask("Delete this project?", "${it.title} will be removed for everyone.") { onDeleteProject(it.id) } }
                 )
-                Text(
-                    text = if (selectedTab == 0) "Map roles, responsibilities & task progress per event."
-                    else "Explore software, AI & design builds by Geek Room BVIMR.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                tabs.forEachIndexed { idx, label ->
-                    SegmentedButton(
-                        selected = selectedTab == idx,
-                        onClick = { selectedTab = idx },
-                        shape = SegmentedButtonDefaults.itemShape(index = idx, count = tabs.size),
-                        modifier = Modifier.testTag("hub_tab_$idx")
-                    ) {
-                        Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
-
-            AnimatedContent(targetState = selectedTab, label = "events_projects_tab") { tab ->
-                if (tab == 0) {
-                    if (events.isEmpty()) {
-                        EmptyStateCard(
-                            icon = Icons.Rounded.Event,
-                            title = "No events planned yet",
-                            message = if (isAdmin) "Tap + to create a hackathon, workshop, or meetup and start mapping crew roles."
-                            else "Planned Geek Room BVIMR events and role assignments will show up here.",
-                            actionLabel = if (isAdmin) "Create Event" else null,
-                            onAction = if (isAdmin) onCreateEvent else null
-                        )
-                    } else {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(bottom = 84.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            items(events, key = { it.id }) { event ->
-                                val mapped = assignments.filter { it.eventId == event.id }
-                                Surface(
-                                    shape = RoundedCornerShape(18.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainer,
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(18.dp))
-                                        .clickable { activeEvent = event }
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(16.dp),
-                                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            EventStatusBadge(event.statusEnum)
-                                            MonoTag(event.typeEnum.label, accent = GeekOrange)
-                                        }
-                                        Text(event.title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
-                                        if (event.subtitle.isNotBlank()) {
-                                            Text(event.subtitle, style = MaterialTheme.typography.bodySmall, color = GeekTeal)
-                                        }
-                                        Text(
-                                            event.description,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            Icon(Icons.Rounded.LocationOn, contentDescription = "Venue", tint = GeekOrange, modifier = Modifier.size(15.dp))
-                                            Text(
-                                                "${event.eventDateLabel} · ${event.venue}",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            MonoTag("${mapped.size} roles mapped", accent = MaterialTheme.colorScheme.onSurface)
-                                            Text("${event.progressInt}% ready", style = MaterialTheme.typography.labelMedium, color = GeekTeal)
-                                        }
-                                        BrandedProgressBar(progress = event.progressInt / 100f)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    val uriHandler = LocalUriHandler.current
-                    if (projects.isEmpty()) {
-                        EmptyStateCard(
-                            icon = Icons.Rounded.Code,
-                            title = "Showcase is empty",
-                            message = "Publish your apps, AI experiments, open-source tools, or hackathon prototypes to inspire the chapter.",
-                            actionLabel = "Add Project",
-                            onAction = onCreateProject
-                        )
-                    } else {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(bottom = 84.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            item {
-                                FilterChip(
-                                    selected = onlyOpenTeams,
-                                    onClick = { onlyOpenTeams = !onlyOpenTeams },
-                                    label = { Text("Looking for teammates (${projects.count { it.lookingForTeammates }})") }
-                                )
-                            }
-                            items(projects.filter { !onlyOpenTeams || it.lookingForTeammates }, key = { it.id }) { proj ->
-                                val canEdit = isAdmin || proj.ownerUid == currentUserId
-                                Surface(
-                                    shape = RoundedCornerShape(18.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainer,
-                                    border = BorderStroke(
-                                        1.dp,
-                                        if (proj.featured) GeekOrange.copy(alpha = 0.6f)
-                                        else MaterialTheme.colorScheme.outlineVariant
-                                    ),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(16.dp),
-                                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Row(
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                ProjectStatusBadge(proj.statusEnum)
-                                                if (proj.featured) {
-                                                    StatusPill("FEATURED", GeekOrange, GeekOrangeContainer)
-                                                }
-                                            }
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                if (isAdmin) {
-                                                    IconButton(onClick = { onToggleFeatured(proj) }) {
-                                                        Icon(
-                                                            imageVector = if (proj.featured) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-                                                            contentDescription = "Toggle featured",
-                                                            tint = GeekOrange
-                                                        )
-                                                    }
-                                                }
-                                                if (canEdit) {
-                                                    IconButton(onClick = { onEditProject(proj) }) {
-                                                        Icon(Icons.Rounded.Edit, contentDescription = "Edit project")
-                                                    }
-                                                    IconButton(onClick = { onDeleteProject(proj.id) }) {
-                                                        Icon(Icons.Rounded.Delete, contentDescription = "Delete project", tint = MaterialTheme.colorScheme.error)
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        Text(proj.title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
-                                        Text(proj.summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        val collaborators = proj.collaboratorUids.mapNotNull { memberNames[it] }
-                                        if (collaborators.isNotEmpty()) {
-                                            Text("With ${collaborators.joinToString(", ")}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        }
-                                        if (proj.lookingForTeammates) {
-                                            Text(
-                                                "Looking for teammates" + if (proj.teammateNote.isBlank()) "" else ": ${proj.teammateNote}",
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = GeekOrange
-                                            )
-                                        }
-                                        FlowRow(
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            proj.techStack.forEach { tech -> MonoTag(tech) }
-                                        }
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                MemberAvatar(proj.ownerName, size = 28.dp)
-                                                Text(
-                                                    "by ${proj.ownerName}",
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            }
-                                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                if (proj.repoUrl.isNotBlank()) {
-                                                    Surface(
-                                                        shape = RoundedCornerShape(10.dp),
-                                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                                        modifier = Modifier
-                                                            .clip(RoundedCornerShape(10.dp))
-                                                            .clickable {
-                                                                runCatching {
-                                                                    val url = if (proj.repoUrl.startsWith("http")) proj.repoUrl else "https://${proj.repoUrl}"
-                                                                    uriHandler.openUri(url)
-                                                                }
-                                                            }
-                                                    ) {
-                                                        Row(
-                                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
-                                                            verticalAlignment = Alignment.CenterVertically,
-                                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                                        ) {
-                                                            Icon(Icons.Rounded.Code, contentDescription = "Repo", tint = GeekTeal, modifier = Modifier.size(14.dp))
-                                                            Text("Repo", style = MaterialTheme.typography.labelSmall, color = GeekTeal)
-                                                        }
-                                                    }
-                                                }
-                                                if (proj.demoUrl.isNotBlank()) {
-                                                    Surface(
-                                                        shape = RoundedCornerShape(10.dp),
-                                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                                        modifier = Modifier
-                                                            .clip(RoundedCornerShape(10.dp))
-                                                            .clickable {
-                                                                runCatching {
-                                                                    val url = if (proj.demoUrl.startsWith("http")) proj.demoUrl else "https://${proj.demoUrl}"
-                                                                    uriHandler.openUri(url)
-                                                                }
-                                                            }
-                                                    ) {
-                                                        Row(
-                                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
-                                                            verticalAlignment = Alignment.CenterVertically,
-                                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                                        ) {
-                                                            Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = "Demo", tint = GeekOrange, modifier = Modifier.size(14.dp))
-                                                            Text("Demo", style = MaterialTheme.typography.labelSmall, color = GeekOrange)
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+                else -> EventList(events, assignments.takeIf { arrived.roles.complete }, isAdmin) { activeEvent = it }
             }
         }
     }
 
-    // Event Role Map Detail Sheet
     activeEvent?.let { selected ->
-        val freshEvent = events.firstOrNull { it.id == selected.id } ?: selected
-        val mapped = assignments.filter { it.eventId == freshEvent.id }
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val event = events.firstOrNull { it.id == selected.id } ?: selected
+        RoomBottomSheet(onDismiss = {
+            activeEvent = null
+            onClearInitialEvent()
+        }) {
+            EventDetail(
+                event = event,
+                roles = assignments.filter { it.eventId == event.id },
+                rolesArrived = arrived.roles,
+                currentUserId = currentUserId,
+                onEditEvent = if (isAdmin) { { onEditEvent(event) } } else null,
+                onAddRole = if (isAdmin || leadDomain.isNotBlank()) { { onMapRoleForEvent(event) } } else null,
+                canManage = ::canManage,
+                onEditRole = onEditAssignment,
+                onUpdateMine = onUpdateMyTask,
+                onDeleteRole = { role ->
+                    deletion.ask("Delete this role?", "${role.memberName} will no longer be ${role.roleTitle} for ${event.title}.") { onDeleteAssignment(role.id) }
+                },
+                tools = { eventTools(event) }
+            )
+        }
+    }
+}
 
-        ModalBottomSheet(
-            onDismissRequest = {
-                activeEvent = null
-                onClearInitialEvent()
-            },
-            sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-        ) {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp),
-                contentPadding = PaddingValues(bottom = 32.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            EventStatusBadge(freshEvent.statusEnum)
-                            if (isAdmin) {
-                                IconButton(onClick = { onEditEvent(freshEvent) }) {
-                                    Icon(Icons.Rounded.Edit, contentDescription = "Edit event")
-                                }
-                            }
-                        }
-                        Text(freshEvent.title, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
-                        Text(freshEvent.description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        MonoTag("${freshEvent.eventDateLabel} · ${freshEvent.venue} · Lead: ${freshEvent.leadName}")
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text("Readiness", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text("${freshEvent.progressInt}%", style = MaterialTheme.typography.labelMedium, color = GeekTeal)
-                        }
-                        BrandedProgressBar(progress = freshEvent.progressInt / 100f)
-                    }
-                }
+@Composable
+private fun EventList(events: List<ChapterEvent>, assignments: List<EventAssignment>?, isAdmin: Boolean, onOpen: (ChapterEvent) -> Unit) {
+    if (events.isEmpty()) {
+        RoomNote(
+            "No events yet",
+            if (isAdmin) "Create a hackathon, workshop or meetup, then give people their roles." else "Events and their roles show up here once they are planned.",
+            RoomArt.RODS
+        )
+        return
+    }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = ListPadding) {
+        items(events, key = { it.id }) { event ->
+            val roles = assignments?.count { it.eventId == event.id }
+            RoomRow(
+                event.title,
+                detail = listOf(
+                    event.subtitle,
+                    listOf(event.typeEnum.label, event.eventDateLabel, event.venue).filter { it.isNotBlank() }.joinToString(", "),
+                    when (roles) { null -> ""; 0 -> "No roles given yet"; 1 -> "1 role given"; else -> "$roles roles given" },
+                    event.description
+                ).filter { it.isNotBlank() }.joinToString("\n"),
+                detailLines = 6,
+                leading = { Pennant(event.progressInt, event.statusEnum) },
+                onClick = { onOpen(event) }
+            ) { StatusTag(event.statusEnum) }
+            RoomDivider()
+        }
+    }
+}
 
-                item { eventTools(freshEvent) }
-
-                if (isAdmin || leadDomain.isNotBlank()) {
-                    item {
-                        Button(
-                            onClick = { onMapRoleForEvent(freshEvent) },
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = GeekOrange, contentColor = Color(0xFF280E00)),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                        ) {
-                            Icon(Icons.Rounded.AssignmentInd, contentDescription = "Map role", modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Map Member Role & Task", fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-
-                item {
-                    SectionHeader(title = "Mapped Crew Roles (${mapped.size})", codeTag = "//roles")
-                }
-
-                if (mapped.isEmpty()) {
-                    item {
-                        EmptyStateCard(
-                            icon = Icons.Rounded.AssignmentInd,
-                            title = "No roles mapped yet",
-                            message = "Assign core or crew members to this event with a clear explanation of what task each person owns."
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ProjectList(
+    projects: List<MemberProject>,
+    memberNames: Map<String, String>,
+    canEdit: (MemberProject) -> Boolean,
+    onToggleFeatured: ((MemberProject) -> Unit)?,
+    onEdit: (MemberProject) -> Unit,
+    onDelete: (MemberProject) -> Unit
+) {
+    var onlyOpenTeams by rememberSaveable { mutableStateOf(false) }
+    val uriHandler = LocalUriHandler.current
+    if (projects.isEmpty()) {
+        RoomNote("The bench is empty", "Add an app, an experiment or a hackathon prototype for the chapter to see.", RoomArt.BENCH)
+        return
+    }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = ListPadding) {
+        item {
+            Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                RoomChip("Looking for teammates (${projects.count { it.lookingForTeammates }})", onlyOpenTeams) { onlyOpenTeams = !onlyOpenTeams }
+            }
+        }
+        val shown = projects.filter { !onlyOpenTeams || it.lookingForTeammates }
+        if (shown.isEmpty()) item { SheetText("No project is looking for teammates right now.") }
+        itemsIndexed(shown, key = { _, it -> it.id }) { i, project ->
+            val collaborators = project.collaboratorUids.mapNotNull { memberNames[it] }
+            RoomRow(
+                project.title,
+                detail = "By ${project.ownerName}" + if (collaborators.isEmpty()) "" else ", with ${collaborators.joinToString(", ")}",
+                detailLines = 3,
+                leading = { BuildBox(project.statusEnum == ProjectStatus.SHIPPED, i) },
+                below = {
+                    Text(project.summary, style = MaterialTheme.typography.bodyMedium)
+                    if (project.lookingForTeammates) {
+                        Text(
+                            "Looking for teammates" + if (project.teammateNote.isBlank()) "" else ": ${project.teammateNote}",
+                            style = MaterialTheme.typography.titleSmall
                         )
                     }
-                } else {
-                    items(mapped, key = { it.id }) { item ->
-                        val isMine = item.memberUid == currentUserId
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainer,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .clickable(enabled = canManage(item) || isMine) {
-                                    if (canManage(item)) onEditAssignment(item) else onUpdateMyTask(item)
-                                }
-                        ) {
-                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    MemberAvatar(item.memberName, size = 36.dp)
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(item.memberName, style = MaterialTheme.typography.titleSmall)
-                                        Text(item.roleTitle, style = MaterialTheme.typography.bodySmall, color = GeekTeal)
+                    if (project.techStack.isNotEmpty()) Muted(project.techStack.joinToString(", "))
+                    val links = listOf("Repo" to project.repoUrl, "Demo" to project.demoUrl).filter { it.second.isNotBlank() }
+                    if (links.isNotEmpty() || canEdit(project) || onToggleFeatured != null) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            links.forEach { (name, url) ->
+                                RoomQuietButton("Open ${name.lowercase()}") { runCatching { uriHandler.openUri(webLink(url)) } }
+                            }
+                            // Kept together, so they wrap as a group on a narrow phone.
+                            RowActions {
+                                if (onToggleFeatured != null) {
+                                    IconButton(onClick = { onToggleFeatured(project) }) {
+                                        Icon(
+                                            if (project.featured) Icons.Outlined.Star else Icons.Outlined.StarBorder,
+                                            contentDescription = if (project.featured) "Stop featuring" else "Feature this project"
+                                        )
                                     }
-                                    ContributionBadge(item.statusEnum)
                                 }
-                                Text(item.taskDescription, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                item.dueAt?.let { Text("Due ${formatWhen(it)}", style = MaterialTheme.typography.bodySmall, color = GeekOrange) }
-                                if (canManage(item)) {
-                                    Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
-                                        IconButton(onClick = { onEditAssignment(item) }) {
-                                            Icon(Icons.Rounded.Edit, contentDescription = "Edit assignment")
-                                        }
-                                        IconButton(onClick = { onDeleteAssignment(item.id) }) {
-                                            Icon(Icons.Rounded.Delete, contentDescription = "Delete assignment", tint = MaterialTheme.colorScheme.error)
-                                        }
-                                    }
+                                if (canEdit(project)) {
+                                    EditButton("project") { onEdit(project) }
+                                    DeleteButton("project") { onDelete(project) }
                                 }
                             }
                         }
                     }
                 }
-                item { Spacer(Modifier.height(10.dp)) }
+            ) {
+                Column(horizontalAlignment = if (largeText()) Alignment.Start else Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    StatusTag(project.statusEnum)
+                    if (project.featured) RoomTag("Featured", Tone.MARKED)
+                }
             }
+            RoomDivider()
+        }
+    }
+}
+
+@Composable
+internal fun EventDetail(
+    event: ChapterEvent,
+    roles: List<EventAssignment>,
+    rolesArrived: Arrival,
+    currentUserId: String,
+    onEditEvent: (() -> Unit)?,
+    onAddRole: (() -> Unit)?,
+    canManage: (EventAssignment) -> Boolean,
+    onEditRole: (EventAssignment) -> Unit,
+    onUpdateMine: (EventAssignment) -> Unit,
+    onDeleteRole: (EventAssignment) -> Unit,
+    tools: @Composable () -> Unit
+) {
+    LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(bottom = 24.dp)) {
+        item {
+            Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    StatusTag(event.statusEnum)
+                    Spacer(Modifier.weight(1f))
+                    if (onEditEvent != null) EditButton("event", onEditEvent)
+                }
+                Text(event.title, style = MaterialTheme.typography.headlineLarge, modifier = Modifier.semantics { heading() })
+                Muted(
+                    listOf(
+                        listOf(event.eventDateLabel, event.venue).filter { it.isNotBlank() }.joinToString(", "),
+                        if (event.leadName.isBlank()) "" else "Lead: ${event.leadName}"
+                    ).filter { it.isNotBlank() }.joinToString("\n")
+                )
+                Text(event.description, style = MaterialTheme.typography.bodyLarge)
+                Text("${event.progressInt}% ready", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 4.dp))
+                ReadyBar(event.progressInt)
+            }
+        }
+        item { Box(Modifier.padding(vertical = 12.dp)) { tools() } }
+        item {
+            RoomDivider()
+            SheetHeading("Roles", note = "${roles.size}".takeIf { rolesArrived.complete }, action = "Give a role".takeIf { onAddRole != null }, onAction = { onAddRole?.invoke() })
+            if (!rolesArrived.complete) WaitingNote(rolesArrived)
+            else if (roles.isEmpty()) SheetText("Nobody has a role in this event yet.")
+        }
+        items(roles, key = { it.id }) { role ->
+            val manage = canManage(role)
+            RoomRow(
+                role.memberName,
+                detail = role.roleTitle,
+                detailLines = 2,
+                leading = { PersonTag(role.memberName) },
+                onClick = when {
+                    manage -> { { onEditRole(role) } }
+                    role.memberUid == currentUserId -> { { onUpdateMine(role) } }
+                    else -> null
+                },
+                below = {
+                    Text(role.taskDescription, style = MaterialTheme.typography.bodyMedium)
+                    role.dueAt?.let { Muted("Due ${formatWhen(it)}") }
+                    if (manage) RowActions {
+                        EditButton("role") { onEditRole(role) }
+                        DeleteButton("role") { onDeleteRole(role) }
+                    }
+                }
+            ) { StatusTag(role.statusEnum) }
+            RoomDivider()
         }
     }
 }

@@ -107,4 +107,20 @@ class ChapterMathTest {
     }
     listOf("https://example.com", "GRBVIMR|X|a|b", "GRBVIMR|C||b", "").forEach { assertNull(parseQr(it)) }
   }
+
+    @Test
+    fun turnoutCountsOnlyPeopleExpectedAtTheMeeting() {
+        val meeting = com.example.data.Meeting(id = "m", domain = "WEB_DEV", status = "CLOSED")
+        val web = List(4) { com.example.data.MemberProfile(id = "w$it", domain = "WEB_DEV") }
+        val app = com.example.data.MemberProfile(id = "a", domain = "APP_DEV")
+        fun record(id: String, status: String) = com.example.data.AttendanceRecord(meetingId = "m", memberUid = id, status = status)
+        val records = listOf(record("w0", "PRESENT"), record("w1", "LATE"), record("w2", "EXCUSED"))
+
+        val turnout = com.example.data.turnoutOf(meeting, web + app, records)
+
+        assertEquals(2, turnout.came)
+        assertEquals(3, turnout.expected)
+        assertEquals(66, turnout.percent)
+        assertEquals(0, com.example.data.turnoutOf(meeting, emptyList(), emptyList()).percent)
+    }
 }

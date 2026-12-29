@@ -1,20 +1,14 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -28,7 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.ChapterRepository
@@ -40,7 +34,11 @@ import com.example.data.UiState
 import com.example.data.encodeQr
 import com.example.ui.components.QrImage
 import com.example.ui.components.addToPhoneCalendar
-import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.room.CodeText
+import com.example.ui.room.FieldLabel
+import com.example.ui.room.RoomButton
+import com.example.ui.room.RoomQuietButton
+import com.example.ui.room.RoomSwitcher
 import com.example.ui.viewmodel.ChapterViewModel
 import com.example.ui.viewmodel.CommunityViewModel
 import kotlinx.coroutines.delay
@@ -66,46 +64,36 @@ fun MeetingTools(
     val isLive = meeting.statusEnum == MeetingStatus.LIVE
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (canManage && isLive) Button(onClick = { showQr = true }) { Text("Show check-in QR") }
-            if (canManage) OutlinedButton(onClick = { onEdit(meeting) }) { Text("Edit meeting") }
-            if (canManage) OutlinedButton(onClick = { editMinutes = true }) {
-                Text(if (meeting.minutes.isBlank()) "Write minutes" else "Edit minutes")
-            }
+        if (canManage && isLive) RoomButton("Show check-in QR", Modifier.fillMaxWidth()) { showQr = true }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (canManage) RoomQuietButton("Edit meeting") { onEdit(meeting) }
+            if (canManage) RoomQuietButton(if (meeting.minutes.isBlank()) "Write minutes" else "Edit minutes") { editMinutes = true }
             meeting.startsAt?.takeIf { meeting.statusEnum == MeetingStatus.SCHEDULED }?.let { startsAt ->
-                OutlinedButton(onClick = { addToPhoneCalendar(context, meeting.title, meeting.venue, startsAt) }) {
-                    Text("Add to calendar")
-                }
+                RoomQuietButton("Add to phone calendar") { addToPhoneCalendar(context, meeting.title, meeting.venue, startsAt) }
             }
         }
 
         if (meeting.statusEnum != MeetingStatus.CLOSED) {
             val mine = rsvps.firstOrNull { it.memberUid == currentUserId }?.responseEnum
-            Text("Are you coming?", style = MaterialTheme.typography.titleSmall)
-            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                RsvpResponse.entries.forEach { option ->
-                    val count = rsvps.count { it.responseEnum == option }
-                    FilterChip(
-                        selected = mine == option,
-                        onClick = { communityVm.setRsvp(meeting.id, option) },
-                        label = { Text("${option.label} ($count)") }
-                    )
-                }
-            }
+            FieldLabel("Are you coming?")
+            RoomSwitcher(
+                RsvpResponse.entries, mine,
+                text = { it.label },
+                role = Role.RadioButton
+            ) { communityVm.setRsvp(meeting.id, it) }
+            if (!canManage && rsvps.isNotEmpty()) Muted(RsvpResponse.entries.joinToString(", ") { option -> "${option.label}: ${rsvps.count { it.responseEnum == option }}" })
             (rsvpState as? UiState.Error)?.let { Muted(it.message) }
         }
         if (canManage && rsvps.isNotEmpty()) {
             RsvpResponse.entries.forEach { option ->
                 val names = rsvps.filter { it.responseEnum == option }.map { it.memberName }.sorted()
-                if (names.isNotEmpty()) Muted("${option.label}: ${names.joinToString(", ")}")
+                if (names.isNotEmpty()) Muted("${option.label} (${names.size}): ${names.joinToString(", ")}")
             }
         }
 
         if (meeting.minutes.isNotBlank()) {
-            ToolCard {
-                Text("Minutes", style = MaterialTheme.typography.titleSmall)
-                Text(meeting.minutes, style = MaterialTheme.typography.bodyMedium)
-            }
+            Text("Minutes", style = MaterialTheme.typography.titleMedium)
+            Text(meeting.minutes, style = MaterialTheme.typography.bodyLarge)
         }
     }
 
@@ -148,13 +136,9 @@ private fun CheckInQrDialog(meeting: Meeting, code: String?, chapterVm: ChapterV
                     CircularProgressIndicator()
                 } else {
                     QrImage(encodeQr(QrPayload.CheckIn(meeting.id, code)), Modifier.fillMaxWidth().aspectRatio(1f))
-                    Text(
-                        code,
-                        style = MaterialTheme.typography.headlineMedium.copy(fontFamily = JetBrainsMonoFontFamily),
-                        textAlign = TextAlign.Center
-                    )
+                    CodeText(code, large = true)
                 }
-                Muted("In the app, tap Check In and scan this, or type the code. It changes every 30 seconds.")
+                Muted("In the app, tap Check in and scan this, or type the code. It changes every 30 seconds.")
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } }

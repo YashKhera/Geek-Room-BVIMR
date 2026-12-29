@@ -1,0 +1,12 @@
+{
+  "name": "geek-room-scene",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild room.js --bundle --minify --format=iife --target=chrome80 --legal-comments=eof --outfile=../app/src/main/assets/room/room.js"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "three": "0.188.0"
+  }
+}

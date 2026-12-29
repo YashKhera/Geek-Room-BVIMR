@@ -30,6 +30,9 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -51,8 +54,23 @@ class CommunityViewModel(
     private val myName: String
         get() = memberName.ifBlank { user.displayName.orEmpty() }.trim().take(80).ifBlank { "Geek Member" }
 
+    private val retries = MutableSharedFlow<Unit>()
+
+    /** Asks again for the lists that failed. The ones that loaded are left alone. */
+    fun retryFailed() {
+        viewModelScope.launch { retries.emit(Unit) }
+    }
+
+    /** The repository ends a list after reporting an error, so starting it again is the retry. */
+    private fun <T> Flow<UiState<List<T>>>.retrying(): Flow<UiState<List<T>>> = flow {
+        while (true) {
+            emitAll(this@retrying)
+            retries.first()
+        }
+    }
+
     private fun <T> Flow<UiState<List<T>>>.shared(): StateFlow<UiState<List<T>>> =
-        stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
+        retrying().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
 
     val announcements = repository.announcements().shared()
     val openEvents = repository.openEvents().shared()
@@ -64,10 +82,10 @@ class CommunityViewModel(
     val coreTeams = repository.coreTeams().shared()
 
     // Per-item lists: call inside remember(id) { } so recomposition does not restart them.
-    fun rsvps(meetingId: String): Flow<UiState<List<Rsvp>>> = repository.rsvps(meetingId)
-    fun registrations(eventId: String): Flow<UiState<List<EventRegistration>>> = repository.registrations(eventId)
-    fun feedbackFor(eventId: String): Flow<UiState<List<EventFeedback>>> = repository.feedback(eventId)
-    fun finance(eventId: String): Flow<UiState<List<FinanceEntry>>> = repository.finance(eventId)
+    fun rsvps(meetingId: String): Flow<UiState<List<Rsvp>>> = repository.rsvps(meetingId).retrying()
+    fun registrations(eventId: String): Flow<UiState<List<EventRegistration>>> = repository.registrations(eventId).retrying()
+    fun feedbackFor(eventId: String): Flow<UiState<List<EventFeedback>>> = repository.feedback(eventId).retrying()
+    fun finance(eventId: String): Flow<UiState<List<FinanceEntry>>> = repository.finance(eventId).retrying()
 
     private fun <T> run(
         success: (T) -> String,
@@ -128,13 +146,25 @@ class CommunityViewModel(
     fun cancelRegistration(registration: EventRegistration) =
         run<Unit>({ "Registration cancelled." }) { repository.delete("registrations", registration.id) }
 
-    fun admitScannedPass(event: ChapterEvent, scanned: String) {
+    /** Answers [onResult] instead of the message bar, because the entry desk keeps each result on screen. */
+    fun admitScannedPass(event: ChapterEvent, scanned: String, onResult: (FeedbackMessage) -> Unit) {
         val pass = parseQr(scanned) as? QrPayload.Pass
         if (pass == null) {
-            showError("That is not an event pass.")
+            onResult(FeedbackMessage("That is not an event pass.", isError = true))
             return
         }
-        run<String>({ "$it is checked in." }) { repository.admit(event.id, pass) }
+        viewModelScope.launch {
+            _busy.value = true
+            try {
+                repository.admit(event.id, pass)
+                    .onSuccess { onResult(FeedbackMessage("$it is checked in.")) }
+                    .onFailure {
+                        onResult(FeedbackMessage(friendlyFirestoreMessage(it, "That did not work. Please try again."), true))
+                    }
+            } finally {
+                _busy.value = false
+            }
+        }
     }
 
     fun setAdmitted(registration: EventRegistration, checkedIn: Boolean) =

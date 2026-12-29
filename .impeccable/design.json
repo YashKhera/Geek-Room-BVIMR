@@ -1,0 +1,688 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-29T16:31:15+00:00",
+  "title": "Design System: Geek Room BVIMR",
+  "extensions": {
+    "colorMeta": {
+      "marigold": {
+        "role": "primary",
+        "displayName": "Marigold",
+        "canonical": "#FFC22E",
+        "tonalRamp": [
+          "oklch(15% 0.065 84)",
+          "oklch(26% 0.106 84)",
+          "oklch(38% 0.147 84)",
+          "oklch(49% 0.163 84)",
+          "oklch(61% 0.163 84)",
+          "oklch(72% 0.139 84)",
+          "oklch(84% 0.082 84)",
+          "oklch(95% 0.033 84)"
+        ]
+      },
+      "maroon": {
+        "role": "primary",
+        "displayName": "Maroon",
+        "canonical": "#5A1230",
+        "tonalRamp": [
+          "oklch(15% 0.043 0)",
+          "oklch(26% 0.069 0)",
+          "oklch(38% 0.096 0)",
+          "oklch(49% 0.107 0)",
+          "oklch(61% 0.107 0)",
+          "oklch(72% 0.091 0)",
+          "oklch(84% 0.053 0)",
+          "oklch(95% 0.021 0)"
+        ]
+      },
+      "tomato": {
+        "role": "secondary",
+        "displayName": "Tomato",
+        "canonical": "#E4402B",
+        "tonalRamp": [
+          "oklch(15% 0.082 31)",
+          "oklch(26% 0.133 31)",
+          "oklch(38% 0.184 31)",
+          "oklch(49% 0.204 31)",
+          "oklch(61% 0.204 31)",
+          "oklch(72% 0.173 31)",
+          "oklch(84% 0.102 31)",
+          "oklch(95% 0.041 31)"
+        ]
+      },
+      "tomato-deep": {
+        "role": "secondary",
+        "displayName": "Deep Tomato",
+        "canonical": "#C93420",
+        "tonalRamp": [
+          "oklch(15% 0.076 31)",
+          "oklch(26% 0.123 31)",
+          "oklch(38% 0.170 31)",
+          "oklch(49% 0.189 31)",
+          "oklch(61% 0.189 31)",
+          "oklch(72% 0.160 31)",
+          "oklch(84% 0.094 31)",
+          "oklch(95% 0.038 31)"
+        ]
+      },
+      "sky": {
+        "role": "secondary",
+        "displayName": "Sky",
+        "canonical": "#8FD0EA",
+        "tonalRamp": [
+          "oklch(15% 0.030 225)",
+          "oklch(26% 0.049 225)",
+          "oklch(38% 0.068 225)",
+          "oklch(49% 0.075 225)",
+          "oklch(61% 0.075 225)",
+          "oklch(72% 0.064 225)",
+          "oklch(84% 0.038 225)",
+          "oklch(95% 0.015 225)"
+        ]
+      },
+      "board-white": {
+        "role": "neutral",
+        "displayName": "Board White",
+        "canonical": "#FFFFFF",
+        "tonalRamp": [
+          "oklch(15% 0.000 0)",
+          "oklch(26% 0.000 0)",
+          "oklch(38% 0.000 0)",
+          "oklch(49% 0.000 0)",
+          "oklch(61% 0.000 0)",
+          "oklch(72% 0.000 0)",
+          "oklch(84% 0.000 0)",
+          "oklch(95% 0.000 0)"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "#3A0A1E",
+        "tonalRamp": [
+          "oklch(15% 0.031 359)",
+          "oklch(26% 0.050 359)",
+          "oklch(38% 0.070 359)",
+          "oklch(49% 0.077 359)",
+          "oklch(61% 0.077 359)",
+          "oklch(72% 0.066 359)",
+          "oklch(84% 0.039 359)",
+          "oklch(95% 0.015 359)"
+        ]
+      },
+      "ink-soft": {
+        "role": "neutral",
+        "displayName": "Soft Ink",
+        "canonical": "#6E3A4C",
+        "tonalRamp": [
+          "oklch(15% 0.031 359)",
+          "oklch(26% 0.050 359)",
+          "oklch(38% 0.069 359)",
+          "oklch(49% 0.076 359)",
+          "oklch(61% 0.076 359)",
+          "oklch(72% 0.065 359)",
+          "oklch(84% 0.038 359)",
+          "oklch(95% 0.015 359)"
+        ]
+      },
+      "blush": {
+        "role": "neutral",
+        "displayName": "Blush",
+        "canonical": "#FBEDEF",
+        "tonalRamp": [
+          "oklch(15% 0.006 7)",
+          "oklch(26% 0.010 7)",
+          "oklch(38% 0.014 7)",
+          "oklch(49% 0.015 7)",
+          "oklch(61% 0.015 7)",
+          "oklch(72% 0.013 7)",
+          "oklch(84% 0.008 7)",
+          "oklch(95% 0.003 7)"
+        ]
+      },
+      "blush-track": {
+        "role": "neutral",
+        "displayName": "Blush Track",
+        "canonical": "#F3DDE2",
+        "tonalRamp": [
+          "oklch(15% 0.010 2)",
+          "oklch(26% 0.016 2)",
+          "oklch(38% 0.023 2)",
+          "oklch(49% 0.025 2)",
+          "oklch(61% 0.025 2)",
+          "oklch(72% 0.021 2)",
+          "oklch(84% 0.013 2)",
+          "oklch(95% 0.005 2)"
+        ]
+      },
+      "hairline": {
+        "role": "neutral",
+        "displayName": "Hairline",
+        "canonical": "#EBD3D9",
+        "tonalRamp": [
+          "oklch(15% 0.011 1)",
+          "oklch(26% 0.018 1)",
+          "oklch(38% 0.025 1)",
+          "oklch(49% 0.028 1)",
+          "oklch(61% 0.028 1)",
+          "oklch(72% 0.024 1)",
+          "oklch(84% 0.014 1)",
+          "oklch(95% 0.006 1)"
+        ]
+      },
+      "outline": {
+        "role": "neutral",
+        "displayName": "Outline",
+        "canonical": "#8A5C6B",
+        "tonalRamp": [
+          "oklch(15% 0.025 358)",
+          "oklch(26% 0.041 358)",
+          "oklch(38% 0.057 358)",
+          "oklch(49% 0.064 358)",
+          "oklch(61% 0.064 358)",
+          "oklch(72% 0.054 358)",
+          "oklch(84% 0.032 358)",
+          "oklch(95% 0.013 358)"
+        ]
+      },
+      "error": {
+        "role": "neutral",
+        "displayName": "Error",
+        "canonical": "#B3261E",
+        "tonalRamp": [
+          "oklch(15% 0.071 29)",
+          "oklch(26% 0.116 29)",
+          "oklch(38% 0.160 29)",
+          "oklch(49% 0.178 29)",
+          "oklch(61% 0.178 29)",
+          "oklch(72% 0.152 29)",
+          "oklch(84% 0.089 29)",
+          "oklch(95% 0.036 29)"
+        ]
+      },
+      "error-paper": {
+        "role": "neutral",
+        "displayName": "Error Paper",
+        "canonical": "#FFDAD5",
+        "tonalRamp": [
+          "oklch(15% 0.017 27)",
+          "oklch(26% 0.027 27)",
+          "oklch(38% 0.038 27)",
+          "oklch(49% 0.042 27)",
+          "oklch(61% 0.042 27)",
+          "oklch(72% 0.036 27)",
+          "oklch(84% 0.021 27)",
+          "oklch(95% 0.008 27)"
+        ]
+      },
+      "error-ink": {
+        "role": "neutral",
+        "displayName": "Error Ink",
+        "canonical": "#5F1009",
+        "tonalRamp": [
+          "oklch(15% 0.045 30)",
+          "oklch(26% 0.073 30)",
+          "oklch(38% 0.101 30)",
+          "oklch(49% 0.113 30)",
+          "oklch(61% 0.113 30)",
+          "oklch(72% 0.096 30)",
+          "oklch(84% 0.056 30)",
+          "oklch(95% 0.023 30)"
+        ]
+      },
+      "night-wall": {
+        "role": "neutral",
+        "displayName": "Night Wall",
+        "canonical": "#2A0716",
+        "tonalRamp": [
+          "oklch(15% 0.024 358)",
+          "oklch(26% 0.040 358)",
+          "oklch(38% 0.055 358)",
+          "oklch(49% 0.061 358)",
+          "oklch(61% 0.061 358)",
+          "oklch(72% 0.052 358)",
+          "oklch(84% 0.030 358)",
+          "oklch(95% 0.012 358)"
+        ]
+      },
+      "night-sheet": {
+        "role": "neutral",
+        "displayName": "Night Sheet",
+        "canonical": "#451227",
+        "tonalRamp": [
+          "oklch(15% 0.033 359)",
+          "oklch(26% 0.053 359)",
+          "oklch(38% 0.073 359)",
+          "oklch(49% 0.081 359)",
+          "oklch(61% 0.081 359)",
+          "oklch(72% 0.069 359)",
+          "oklch(84% 0.041 359)",
+          "oklch(95% 0.016 359)"
+        ]
+      },
+      "night-raised": {
+        "role": "neutral",
+        "displayName": "Night Raised",
+        "canonical": "#55203A",
+        "tonalRamp": [
+          "oklch(15% 0.034 352)",
+          "oklch(26% 0.055 352)",
+          "oklch(38% 0.077 352)",
+          "oklch(49% 0.085 352)",
+          "oklch(61% 0.085 352)",
+          "oklch(72% 0.072 352)",
+          "oklch(84% 0.043 352)",
+          "oklch(95% 0.017 352)"
+        ]
+      },
+      "night-line": {
+        "role": "neutral",
+        "displayName": "Night Line",
+        "canonical": "#6A3044",
+        "tonalRamp": [
+          "oklch(15% 0.034 0)",
+          "oklch(26% 0.056 0)",
+          "oklch(38% 0.077 0)",
+          "oklch(49% 0.086 0)",
+          "oklch(61% 0.086 0)",
+          "oklch(72% 0.073 0)",
+          "oklch(84% 0.043 0)",
+          "oklch(95% 0.017 0)"
+        ]
+      },
+      "night-cream": {
+        "role": "neutral",
+        "displayName": "Cream",
+        "canonical": "#FFF1DC",
+        "tonalRamp": [
+          "oklch(15% 0.013 78)",
+          "oklch(26% 0.020 78)",
+          "oklch(38% 0.028 78)",
+          "oklch(49% 0.032 78)",
+          "oklch(61% 0.032 78)",
+          "oklch(72% 0.027 78)",
+          "oklch(84% 0.016 78)",
+          "oklch(95% 0.006 78)"
+        ]
+      },
+      "night-cream-soft": {
+        "role": "neutral",
+        "displayName": "Soft Cream",
+        "canonical": "#E3BFC8",
+        "tonalRamp": [
+          "oklch(15% 0.017 1)",
+          "oklch(26% 0.028 1)",
+          "oklch(38% 0.038 1)",
+          "oklch(49% 0.043 1)",
+          "oklch(61% 0.043 1)",
+          "oklch(72% 0.036 1)",
+          "oklch(84% 0.021 1)",
+          "oklch(95% 0.009 1)"
+        ]
+      },
+      "night-outline": {
+        "role": "neutral",
+        "displayName": "Night Outline",
+        "canonical": "#B98796",
+        "tonalRamp": [
+          "oklch(15% 0.026 359)",
+          "oklch(26% 0.042 359)",
+          "oklch(38% 0.058 359)",
+          "oklch(49% 0.064 359)",
+          "oklch(61% 0.064 359)",
+          "oklch(72% 0.055 359)",
+          "oklch(84% 0.032 359)",
+          "oklch(95% 0.013 359)"
+        ]
+      },
+      "night-sky": {
+        "role": "secondary",
+        "displayName": "Night Sky",
+        "canonical": "#2F5668",
+        "tonalRamp": [
+          "oklch(15% 0.021 230)",
+          "oklch(26% 0.035 230)",
+          "oklch(38% 0.048 230)",
+          "oklch(49% 0.053 230)",
+          "oklch(61% 0.053 230)",
+          "oklch(72% 0.045 230)",
+          "oklch(84% 0.027 230)",
+          "oklch(95% 0.011 230)"
+        ]
+      },
+      "night-error": {
+        "role": "neutral",
+        "displayName": "Night Error",
+        "canonical": "#FFB4A8",
+        "tonalRamp": [
+          "oklch(15% 0.036 29)",
+          "oklch(26% 0.058 29)",
+          "oklch(38% 0.081 29)",
+          "oklch(49% 0.090 29)",
+          "oklch(61% 0.090 29)",
+          "oklch(72% 0.076 29)",
+          "oklch(84% 0.045 29)",
+          "oklch(95% 0.018 29)"
+        ]
+      },
+      "night-error-paper": {
+        "role": "neutral",
+        "displayName": "Night Error Paper",
+        "canonical": "#7A1C13",
+        "tonalRamp": [
+          "oklch(15% 0.052 30)",
+          "oklch(26% 0.085 30)",
+          "oklch(38% 0.117 30)",
+          "oklch(49% 0.130 30)",
+          "oklch(61% 0.130 30)",
+          "oklch(72% 0.111 30)",
+          "oklch(84% 0.065 30)",
+          "oklch(95% 0.026 30)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display-large": {
+        "displayName": "Display, large",
+        "purpose": "Defined in the theme; no screen names it."
+      },
+      "display-medium": {
+        "displayName": "Display, medium",
+        "purpose": "Sign-in greeting and the large check-in code."
+      },
+      "display-small": {
+        "displayName": "Display, small",
+        "purpose": "Defined in the theme; no screen names it."
+      },
+      "headline-large": {
+        "displayName": "Headline, large",
+        "purpose": "Page titles and Home's band."
+      },
+      "headline-medium": {
+        "displayName": "Headline, medium",
+        "purpose": "Form sheet titles and the live meeting in a list."
+      },
+      "headline-small": {
+        "displayName": "Headline, small",
+        "purpose": "Section headings."
+      },
+      "title-large": {
+        "displayName": "Title, large",
+        "purpose": "App name, row figures, initials."
+      },
+      "title-medium": {
+        "displayName": "Title, medium",
+        "purpose": "Row titles."
+      },
+      "title-small": {
+        "displayName": "Title, small",
+        "purpose": "Choices, chips and heading notes."
+      },
+      "body-large": {
+        "displayName": "Body, large",
+        "purpose": "Reading text."
+      },
+      "body-medium": {
+        "displayName": "Body, medium",
+        "purpose": "Messages and notes."
+      },
+      "body-small": {
+        "displayName": "Body, small",
+        "purpose": "Row details."
+      },
+      "label-large": {
+        "displayName": "Label, large",
+        "purpose": "Buttons."
+      },
+      "label-medium": {
+        "displayName": "Label, medium",
+        "purpose": "Status tags and field labels."
+      },
+      "label-small": {
+        "displayName": "Label, small",
+        "purpose": "Defined in the theme; no screen names it."
+      }
+    },
+    "shadows": [
+      {
+        "name": "material-default",
+        "value": "Material 3 default component elevation",
+        "purpose": "Floating action button, menus and snackbars. No custom shadow is defined."
+      },
+      {
+        "name": "room-sun",
+        "value": "Three.js PCFSoftShadowMap, 1024px map, radius 3",
+        "purpose": "Inside the 3D room only."
+      }
+    ],
+    "motion": [
+      {
+        "name": "page-slide",
+        "value": "260ms EaseOutQuint",
+        "purpose": "A page opening from 1/6 of the width, or closing back from 1/12."
+      },
+      {
+        "name": "tab-fade",
+        "value": "200ms in, 90ms out",
+        "purpose": "Changing tabs."
+      },
+      {
+        "name": "ready-fill",
+        "value": "500ms FastOutSlowIn",
+        "purpose": "Percentage bars."
+      },
+      {
+        "name": "room-handover",
+        "value": "260ms",
+        "purpose": "Flat drawing to 3D room."
+      },
+      {
+        "name": "room-load-delay",
+        "value": "450ms",
+        "purpose": "Wait before the 3D room starts loading."
+      },
+      {
+        "name": "tag-swing",
+        "value": "spring, damping 0.28, stiffness 90, from 16 degrees",
+        "purpose": "Your own name tag during a live meeting."
+      },
+      {
+        "name": "room-tags",
+        "value": "720ms, starts at 120ms, 28ms apart",
+        "purpose": "Name tags arriving, once per app start."
+      },
+      {
+        "name": "room-banners",
+        "value": "700ms, starts at 260ms, 90ms apart",
+        "purpose": "Banners unrolling."
+      },
+      {
+        "name": "room-boxes",
+        "value": "600ms, starts at 420ms, 60ms apart",
+        "purpose": "Boxes landing on the bench."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "side-by-side",
+        "value": "640dp"
+      },
+      {
+        "name": "rail",
+        "value": "720dp"
+      },
+      {
+        "name": "low-page",
+        "value": "under 420dp high and at least 560dp wide"
+      },
+      {
+        "name": "content-max",
+        "value": "960dp"
+      },
+      {
+        "name": "large-text",
+        "value": "font scale 1.3"
+      }
+    ],
+    "provenance": {
+      "conceptSeed": "72d8d339d0aea90d",
+      "direction": "grounded-room",
+      "lead": "code",
+      "verification": "Rendered from the Compose source only; not run on a device."
+    }
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The main action on a sheet. Web approximation of RoomButton; hover does not exist on the phone.",
+      "html": "<button class=\"ds-btn\">New meeting</button>",
+      "css": ".ds-btn { font-family:\"Golos Text\",sans-serif; font-size:16px; line-height:20px; font-weight:600; min-height:48px; padding:12px 18px; border:0; border-radius:3px; background:#5A1230; color:#FFFFFF; } .ds-btn:hover { filter:brightness(1.08); } .ds-btn:active { filter:brightness(.92); } .ds-btn:focus-visible { outline: 2px solid #3A0A1E; outline-offset: 2px; }"
+    },
+    {
+      "name": "Quiet Button",
+      "kind": "button",
+      "refersTo": "button-quiet",
+      "description": "Every action that is not the main one.",
+      "html": "<button class=\"ds-quiet\">Add to phone calendar</button>",
+      "css": ".ds-quiet { font-family:\"Golos Text\",sans-serif; font-size:16px; line-height:20px; font-weight:600; min-height:48px; padding:12px 18px; border:0; border-radius:3px; background:transparent; color:#3A0A1E; border:1px solid #8A5C6B; } .ds-quiet:hover { filter:brightness(1.08); } .ds-quiet:active { filter:brightness(.92); } .ds-quiet:focus-visible { outline: 2px solid #3A0A1E; outline-offset: 2px; }"
+    },
+    {
+      "name": "Now Band",
+      "kind": "custom",
+      "refersTo": "now-band",
+      "description": "What is happening now, with one action.",
+      "html": "<section class=\"ds-band\"><p class=\"ds-band-line\">Live now, [venue]</p><h2 class=\"ds-band-title\">[Meeting title]</h2><button class=\"ds-band-btn\">Check in</button></section>",
+      "css": ".ds-band { background:#5A1230; color:#FFFFFF; padding:16px; } .ds-band-line { font-family:\"Golos Text\",sans-serif; font-size:15px; line-height:21px; margin:0; } .ds-band-title { font-family:\"Dela Gothic One\",sans-serif;font-weight:400; font-size:26px; line-height:32px; margin:0 0 12px; } .ds-band-btn { font-family:\"Golos Text\",sans-serif; font-size:16px; line-height:20px; font-weight:600; min-height:48px; padding:12px 18px; border:0; border-radius:3px; background:#FFC22E; color:#3A0A1E; width:100%; min-height:52px; } .ds-band-btn:hover { filter:brightness(1.08); } .ds-band-btn:active { filter:brightness(.92); } .ds-band-btn:focus-visible { outline: 2px solid #FFFFFF; outline-offset: 2px; }"
+    },
+    {
+      "name": "Now Band, Night",
+      "kind": "custom",
+      "refersTo": "now-band-night",
+      "description": "The band after dark: marigold with a maroon action.",
+      "html": "<section class=\"ds-nband\"><p class=\"ds-nband-line\">Live now, [venue]</p><h2 class=\"ds-nband-title\">[Meeting title]</h2><button class=\"ds-nband-btn\">Check in</button></section>",
+      "css": ".ds-nband { background:#FFC22E; color:#3A0A1E; padding:16px; } .ds-nband-line { font-family:\"Golos Text\",sans-serif; font-size:15px; line-height:21px; margin:0; } .ds-nband-title { font-family:\"Dela Gothic One\",sans-serif;font-weight:400; font-size:26px; line-height:32px; margin:0 0 12px; } .ds-nband-btn { font-family:\"Golos Text\",sans-serif; font-size:16px; line-height:20px; font-weight:600; min-height:48px; padding:12px 18px; border:0; border-radius:3px; background:#5A1230; color:#FFFFFF; width:100%; min-height:52px; } .ds-nband-btn:hover { filter:brightness(1.08); } .ds-nband-btn:active { filter:brightness(.92); } .ds-nband-btn:focus-visible { outline: 2px solid #3A0A1E; outline-offset: 2px; }"
+    },
+    {
+      "name": "Switcher",
+      "kind": "nav",
+      "description": "Page tabs, or one answer out of two to four.",
+      "html": "<div class=\"ds-switch\" role=\"tablist\"><button class=\"ds-cell ds-on\" role=\"tab\" aria-selected=\"true\">Sessions</button><button class=\"ds-cell\" role=\"tab\" aria-selected=\"false\">My Log</button><button class=\"ds-cell\" role=\"tab\" aria-selected=\"false\">Analytics</button></div>",
+      "css": ".ds-switch { display:flex; border:1px solid #8A5C6B; border-radius:3px; overflow:hidden; background:#FFFFFF; } .ds-cell { flex:1; min-height:48px; padding:6px 4px; border:0; background:transparent; color:#3A0A1E; font-family:\"Golos Text\",sans-serif; font-size:15px; line-height:20px; font-weight:600; } .ds-cell + .ds-cell { border-left:1px solid #8A5C6B; } .ds-on { background:#5A1230; color:#FFFFFF; } .ds-cell:hover, .ds-cell:active { filter:brightness(.95); } .ds-cell:focus-visible { outline:2px solid #E4402B; outline-offset:-3px; }"
+    },
+    {
+      "name": "Filter Chip",
+      "kind": "chip",
+      "refersTo": "chip",
+      "description": "Filters on the wall and choices in forms.",
+      "html": "<button class=\"ds-chip ds-chip-on\" aria-pressed=\"true\">App Dev</button> <button class=\"ds-chip\" aria-pressed=\"false\">Web Dev</button>",
+      "css": ".ds-chip { font-family:\"Golos Text\",sans-serif; font-size:15px; line-height:20px; font-weight:600; padding:8px 16px; border:1px solid #8A5C6B; border-radius:3px; background:#FFFFFF; color:#3A0A1E; } .ds-chip-on { background:#5A1230; border-color:#5A1230; color:#FFFFFF; } .ds-chip:hover, .ds-chip:active { filter:brightness(.95); } .ds-chip:focus-visible { outline: 2px solid #3A0A1E; outline-offset: 2px; }"
+    },
+    {
+      "name": "Status Tags",
+      "kind": "chip",
+      "refersTo": "tag-now",
+      "description": "Six tones; the word carries the state.",
+      "html": "<span class=\"ds-tag ds-now\">Live Now</span><span class=\"ds-tag ds-next\">Scheduled</span><span class=\"ds-tag ds-mark\">Pinned</span><span class=\"ds-tag ds-done\">Completed</span><span class=\"ds-tag ds-calm\">Closed</span><span class=\"ds-tag ds-wrong\">Blocked</span>",
+      "css": ".ds-tag { display:inline-block;font-family:\"Golos Text\",sans-serif;font-size:13px;line-height:17px;font-weight:600;padding:4px 8px;border-radius:2px;margin-right:6px; } .ds-now { background:#C93420; color:#FFFFFF; } .ds-next { background:#8FD0EA; color:#3A0A1E; } .ds-mark { background:#FFC22E; color:#3A0A1E; } .ds-done { background:#5A1230; color:#FFFFFF; } .ds-calm { background:#FBEDEF; color:#3A0A1E; } .ds-wrong { background:#FFDAD5; color:#5F1009; }"
+    },
+    {
+      "name": "Sheet with Rows",
+      "kind": "card",
+      "refersTo": "sheet",
+      "description": "One sheet for related rows, split by hairlines.",
+      "html": "<div class=\"ds-sheet\"><div class=\"ds-row\"><div><b class=\"ds-row-t\">[Meeting title]</b><span class=\"ds-row-d\">[Date], [venue]</span></div><span class=\"ds-row-tag\">Scheduled</span></div><div class=\"ds-row\"><div><b class=\"ds-row-t\">[Meeting title]</b><span class=\"ds-row-d\">[Date], [venue]</span></div><span class=\"ds-row-tag ds-row-closed\">Closed</span></div></div>",
+      "css": ".ds-sheet { background:#FFFFFF; color:#3A0A1E; border-radius:3px; font-family:\"Golos Text\",sans-serif; } .ds-row { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:56px; padding:12px 16px; box-sizing:border-box; } .ds-row + .ds-row { border-top:1px solid #EBD3D9; } .ds-row-t { display:block; font-size:16px; line-height:22px; font-weight:600; } .ds-row-d { display:block; font-size:14px; line-height:19px; color:#6E3A4C; margin-top:2px; } .ds-row-tag { display:inline-block;font-family:\"Golos Text\",sans-serif;font-size:13px;line-height:17px;font-weight:600;padding:4px 8px;border-radius:2px;margin-right:6px; margin:0; background:#8FD0EA; } .ds-row-closed { background:#FBEDEF; }"
+    },
+    {
+      "name": "Name Tag",
+      "kind": "custom",
+      "description": "A person who is in the room. Colour is variety, not status.",
+      "html": "<svg class=\"ds-nametag\" viewBox=\"0 0 58 73\" width=\"58\" height=\"73\" role=\"img\" aria-label=\"[Member name]\"><path fill=\"#E4402B\" fill-rule=\"evenodd\" d=\"M11.6 12.8H46.4L58 24.4V73H0V24.4ZM29 17.7a4.35 4.35 0 1 0 0 8.7 4.35 4.35 0 1 0 0-8.7Z\"/><path stroke=\"#3A0A1E\" stroke-width=\"2.6\" d=\"M29 4.6V22\"/><circle cx=\"29\" cy=\"4.6\" r=\"4.35\" fill=\"#3A0A1E\"/><text x=\"29\" y=\"60\" text-anchor=\"middle\" fill=\"#FFFFFF\" font-size=\"16.8\">GR</text></svg>",
+      "css": ".ds-nametag text { font-family:\"Dela Gothic One\",sans-serif; }"
+    },
+    {
+      "name": "Text Field",
+      "kind": "input",
+      "description": "Outlined field on solid board. Web approximation of the Material outlined field.",
+      "html": "<label class=\"ds-field\"><span class=\"ds-field-l\">Meeting code</span><input class=\"ds-input\" placeholder=\"Type the code\"></label>",
+      "css": ".ds-field { display:block; font-family:\"Golos Text\",sans-serif; } .ds-field-l { display:block; font-size:13px; line-height:17px; font-weight:600; color:#6E3A4C; margin-bottom:4px; } .ds-input { width:100%; box-sizing:border-box; min-height:56px; padding:0 16px; border:1px solid #8A5C6B; border-radius:3px; background:#FFFFFF; color:#3A0A1E; font-family:\"Golos Text\",sans-serif; font-size:16px; } .ds-input:hover { border-color:#3A0A1E; } .ds-input:focus-visible, .ds-input:active { outline:2px solid #5A1230; outline-offset:-2px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Room",
+    "overview": "The chapter is drawn as a literal workshop. The screen is a marigold wall; what people read and edit is a white sheet of board fixed to it; one maroon band across the wall says what is happening. People are name tags on hooks, events are banners on rods, projects are boxes on a bench, and a standing lamp is lit while a meeting is live.\n\nEverything is flat paint and cut card. Corners are barely eased, lists are hairline rows on one sheet, and signs are lettered in a heavy display face while all working text stays in a plain, readable one. The room itself appears only on sign-in and Home. Attendance, Crew, Events, Admin and the pages behind them keep the wall, the sheet and small cut-card objects, and nothing else moves for show.\n\nNight is a second paint job, not an inversion: the wall goes dark maroon, the sheets a lighter maroon, and the band and main actions turn marigold.\n\nThis file describes the shipped Compose source. The design has been checked only in images rendered from that source; it has not been run on a device. Touch, WebView speed, TalkBack, system bars and real screen colour are unproven. Sizes are Android units: text in sp, everything else in dp.",
+    "keyCharacteristics": [
+      "Marigold wall, white sheet, one maroon band by day; dark maroon wall, marigold band by night.",
+      "Dela Gothic One for signs, Golos Text for the rest, both bundled with the app.",
+      "Status is always written in words; colour helps you find it.",
+      "Hairline rows on one sheet, corner radii from 2dp to 8dp.",
+      "A room built only from chapter data, with a flat drawing when 3D cannot run."
+    ],
+    "rules": [
+      {
+        "name": "The State Paint Rule",
+        "body": "On a status tag, tomato means happening now, sky means next, marigold means picked out by a person, and the primary colour means done. Everything else is quiet blush, and only absent or blocked uses error. The done paint also marks Core Team, Registered and Checked in. At night the primary colour is marigold, so done and picked-out tags share one paint and only the word tells them apart. On an event's pennant, marigold means still planning. The word is always written on the tag.",
+        "section": "colors"
+      },
+      {
+        "name": "The White Banner Rule",
+        "body": "In the room an upcoming event hangs white, because sky disappears on the blue wall. Ongoing hangs tomato and planning hangs marigold; completed events are not hung.",
+        "section": "colors"
+      },
+      {
+        "name": "The Logo Colours Rule",
+        "body": "Teal and orange exist only inside the logo, which always sits on its own white plate.",
+        "section": "colors"
+      },
+      {
+        "name": "The Mixed Paint Rule",
+        "body": "On name tags, people's initials and project boxes, the colour is only variety. It carries no status, so never read or assign meaning there.",
+        "section": "colors"
+      },
+      {
+        "name": "The One Weight Rule",
+        "body": "Dela Gothic One has a single weight. Never ask it for bold; go up a size instead.",
+        "section": "typography"
+      },
+      {
+        "name": "The Big Text Rule",
+        "body": "At a phone text size of 1.3 or more the layout changes with it: switchers of more than two options go two to a line, and a row's tag or buttons move under its words when the row has a detail line. Only initials and pennant percentages keep a fixed size, because they must fit their shape.",
+        "section": "typography"
+      },
+      {
+        "name": "The Wait For It Rule",
+        "body": "A number, an empty message or \"no meeting\" is shown only after every list it depends on has arrived (`ChapterArrival`). Until then the place shows a loading row with a moving bar; if a list fails it says so and offers \"Try again\". Crew rows leave a count out until its list has arrived.",
+        "section": "layout"
+      },
+      {
+        "name": "The Real Room Rule",
+        "body": "The room shows only chapter records: up to 40 hooks, 3 banners and 8 boxes. A hook without a tag is someone who was expected and is not here. Before sign-in the hooks are bare and the lamp is on.",
+        "section": "layout"
+      }
+    ],
+    "dos": [
+      "Do put work on one sheet with hairline rows (56dp minimum), with the wall kept for titles and controls.",
+      "Do write the state in words on every tag, and use the tones now, next, done, quiet, wrong and marked for the colour.",
+      "Do use Deep Tomato (#C93420) behind small white text, not Tomato (#E4402B).",
+      "Do design day and night together; take colours from the theme roles so the primary pair swaps.",
+      "Do wait for every list a number or empty message depends on.",
+      "Do keep targets at least 48dp high and let layouts regroup at 1.3 text size.",
+      "Do keep a flat drawing and a normal page route for anything the 3D room offers."
+    ],
+    "donts": [
+      "Don't use teal or orange outside the logo.",
+      "Don't put the 3D room anywhere but sign-in and Home, or fill it with made-up people, events or projects.",
+      "Don't hang an upcoming event in sky inside the room; it hangs white there.",
+      "Don't use gradients, glass, glowing blobs, gradient text, grids of identical rounded cards or emoji as icons.",
+      "Don't round corners past 8dp on anything the app shapes itself.",
+      "Don't set Dela Gothic One in bold or use it for sentences.",
+      "Don't give the band more than one action."
+    ]
+  },
+  "designMdFingerprint": {
+    "algorithm": "sha256",
+    "normalization": "lf-v1",
+    "digest": "67536044a3b5d9020912a737b83cf6c44813206188160df8195103f8deaf5bde"
+  }
+}

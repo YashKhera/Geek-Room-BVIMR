@@ -1,87 +1,83 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.slideInVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Logout
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.Code
-import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Event
-import androidx.compose.material.icons.rounded.FolderSpecial
-import androidx.compose.material.icons.rounded.Groups
-import androidx.compose.material.icons.rounded.HowToReg
-import androidx.compose.material.icons.rounded.LightMode
-import androidx.compose.material.icons.rounded.LocationOn
-import androidx.compose.material.icons.rounded.QrCode2
-import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.TaskAlt
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.AttendanceRecord
+import com.example.data.AttendanceStatus
 import com.example.data.ChapterEvent
 import com.example.data.ChapterResource
 import com.example.data.EventAssignment
 import com.example.data.Meeting
+import com.example.data.MeetingStatus
 import com.example.data.MemberProfile
-import com.example.ui.components.AnimatedKpiCard
-import com.example.ui.components.BrandedProgressBar
-import com.example.ui.components.ContributionBadge
-import com.example.ui.components.EmptyStateCard
-import com.example.ui.components.EventStatusBadge
-import com.example.ui.components.GeekRoomLogoBadge
-import com.example.ui.components.MeetingStatusBadge
-import com.example.ui.components.MemberAvatar
-import com.example.ui.components.MonoTag
-import com.example.ui.components.SectionHeader
-import com.example.ui.components.StatusPill
-import com.example.ui.components.TierBadge
 import com.example.ui.components.formatWhen
-import com.example.ui.theme.GeekOrange
-import com.example.ui.theme.GeekOrangeContainer
-import com.example.ui.theme.GeekTeal
-import com.example.ui.theme.GeekTealContainer
-import com.example.ui.theme.JetBrainsMonoFontFamily
-import com.example.ui.theme.TerminalGreen
-import com.example.ui.theme.TerminalGreenContainer
+import com.example.ui.room.Arrival
+import com.example.ui.room.BrandRow
+import com.example.ui.room.ChapterArrival
+import com.example.ui.room.NameTag
+import com.example.ui.room.ReadyBar
+import com.example.ui.room.RoomArt
+import com.example.ui.room.RoomData
+import com.example.ui.room.RoomDivider
+import com.example.ui.room.RoomHeading
+import com.example.ui.room.RoomNote
+import com.example.ui.room.RoomRow
+import com.example.ui.room.RoomScene
+import com.example.ui.room.RoomSheet
+import com.example.ui.room.RoomSpot
+import com.example.ui.room.bandButtonColors
+import com.example.ui.room.initialsOf
+import com.example.ui.room.rememberRoomScene
+import com.example.ui.theme.LocalRoomColors
 import com.example.ui.viewmodel.ChapterDashboardStats
+
+private val Edge = 16.dp
 
 @Composable
 fun DashboardScreen(
@@ -89,6 +85,9 @@ fun DashboardScreen(
     currentMember: MemberProfile?,
     isAdmin: Boolean,
     isDarkTheme: Boolean,
+    arrived: ChapterArrival,
+    room: RoomData,
+    meetings: List<Meeting>,
     joinRequestCount: Int,
     stats: ChapterDashboardStats,
     events: List<ChapterEvent>,
@@ -101,6 +100,7 @@ fun DashboardScreen(
     onNavigateAttendance: () -> Unit,
     onNavigatePeople: () -> Unit,
     onNavigateEvents: () -> Unit,
+    onNavigateProjects: () -> Unit,
     onNavigateAdmin: () -> Unit,
     onOpenCheckIn: (Meeting) -> Unit,
     onUpdateMyTask: (EventAssignment) -> Unit,
@@ -109,487 +109,343 @@ fun DashboardScreen(
 ) {
     val uriHandler = LocalUriHandler.current
     val liveMeeting = stats.liveMeeting
-    val alreadyCheckedInLive = liveMeeting != null && attendance.any {
-        it.meetingId == liveMeeting.id && it.memberUid == currentUserId
+    val myRecord = liveMeeting?.let { live -> attendance.firstOrNull { it.meetingId == live.id && it.memberUid == currentUserId } }
+    val nextMeeting = remember(meetings) {
+        meetings.filter { it.statusEnum == MeetingStatus.SCHEDULED }
+            .minByOrNull { it.startsAt?.seconds ?: Long.MAX_VALUE }
+    }
+    val scene = rememberRoomScene()
+    val roomView: @Composable (Modifier) -> Unit = { modifier ->
+        RoomScene(
+            state = scene,
+            data = room,
+            night = isDarkTheme,
+            onOpen = { spot ->
+                when (spot) {
+                    RoomSpot.PEOPLE -> onNavigateAttendance()
+                    RoomSpot.EVENTS -> onNavigateEvents()
+                    RoomSpot.PROJECTS -> onNavigateProjects()
+                }
+            },
+            modifier = modifier,
+            waiting = arrived.all.loading
+        )
+    }
+    val nowBand: @Composable (Modifier) -> Unit = { modifier ->
+        NowBand(arrived, liveMeeting, myRecord, nextMeeting, onOpenCheckIn, onNavigateAttendance, modifier)
     }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        // Brand Header + Account Actions
-        item {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val wide = maxWidth >= 640.dp
+        LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
+            item(key = "header") {
+                HomeHeader(currentMember, isAdmin, isDarkTheme, onToggleTheme, onEditProfile, onSignOut)
+            }
+            item(key = "room") {
+                if (wide) {
+                    Row(Modifier.padding(horizontal = Edge), verticalAlignment = Alignment.CenterVertically) {
+                        roomView(Modifier.weight(1.25f).aspectRatio(1.3f))
+                        nowBand(Modifier.weight(1f).clip(MaterialTheme.shapes.small))
+                    }
+                } else {
+                    roomView(Modifier.fillMaxWidth().aspectRatio(1.33f))
+                }
+            }
+            if (!wide) item(key = "now") { nowBand(Modifier) }
+
+            arrived.all.error?.let { message ->
+                item(key = "error") {
+                    Column(Modifier.padding(horizontal = Edge, vertical = 12.dp)) { FailedNote(message, "Some of this page did not load") }
+                }
+            }
+
+            if (room.here.isNotEmpty()) item(key = "people") { InTheRoom(room, currentUserId, onNavigateAttendance) }
+
+            item(key = "tasks") {
+                Section {
+                    RoomHeading("My tasks", action = "All events", onAction = onNavigateEvents)
+                    when {
+                        myAssignments.isNotEmpty() -> RoomSheet {
+                            myAssignments.take(3).forEachIndexed { i, task ->
+                                if (i > 0) RoomDivider()
+                                RoomRow(
+                                    title = task.roleTitle,
+                                    detail = listOfNotNull(task.eventTitle, task.dueAt?.let { "Due ${formatWhen(it)}" }).joinToString("\n"),
+                                    detailLines = 3,
+                                    onClick = { onUpdateMyTask(task) },
+                                    below = task.taskDescription.takeIf { it.isNotBlank() }?.let { text ->
+                                        { Text(text, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                                    }
+                                ) { Text(task.statusEnum.label, style = MaterialTheme.typography.labelMedium) }
+                            }
+                        }
+                        !arrived.roles.complete -> Waiting(arrived.roles)
+                        else -> RoomNote("No tasks for you yet", "When the Core Team gives you a role in an event, it shows up here.", RoomArt.BENCH)
+                    }
+                }
+            }
+
+            item(key = "events") {
+                Section {
+                    RoomHeading("Event readiness", action = "See events", onAction = onNavigateEvents)
+                    when {
+                        events.isNotEmpty() -> RoomSheet {
+                            events.take(3).forEachIndexed { i, event ->
+                                if (i > 0) RoomDivider()
+                                RoomRow(
+                                    title = event.title,
+                                    detail = listOf(event.statusEnum.label, event.eventDateLabel, event.venue)
+                                        .filter { it.isNotBlank() }.joinToString(", ") +
+                                        if (event.leadName.isNotBlank()) "\nLead: ${event.leadName}" else "",
+                                    detailLines = 3,
+                                    onClick = { onOpenEvent(event) },
+                                    below = { ReadyBar(event.progressInt) }
+                                ) { Text("${event.progressInt}%", style = MaterialTheme.typography.titleLarge) }
+                            }
+                        }
+                        !arrived.events.complete -> Waiting(arrived.events)
+                        isAdmin -> RoomNote("No events yet", "Create the first hackathon, workshop or speaker session.", RoomArt.RODS, "Open Admin", onNavigateAdmin)
+                        else -> RoomNote("No events yet", "Upcoming events and their roles will show up here.", RoomArt.RODS)
+                    }
+                }
+            }
+
+            item(key = "tools") { Section { homeTools() } }
+
+            item(key = "chapter") {
+                Section {
+                    RoomHeading("The chapter")
+                    RoomSheet {
+                        ChapterRow("Members", arrived.members, "${stats.coreCount} Core Team, ${stats.crewCount} Crew", "${stats.totalMembers}", onNavigatePeople)
+                        RoomDivider()
+                        // A first meeting that is still live has no turnout yet.
+                        if (meetings.none { it.statusEnum == MeetingStatus.CLOSED }) {
+                            ChapterRow("Attendance", arrived.turnout, "Starts after the first meeting closes", "", onNavigateAttendance)
+                        } else {
+                            ChapterRow("Attendance", arrived.turnout, "Yours is ${stats.myAttendancePercent}%", "${stats.overallAttendancePercent}%", onNavigateAttendance)
+                        }
+                        RoomDivider()
+                        ChapterRow("Events", arrived.events, "${events.size} in total", "${stats.activeEventsCount} active", onNavigateEvents)
+                        RoomDivider()
+                        ChapterRow("Projects", arrived.projects, "${stats.shippedProjectsCount} shipped", "${stats.totalProjectsCount}", onNavigateProjects)
+                        if (isAdmin) {
+                            RoomDivider()
+                            RoomRow(
+                                title = "Admin",
+                                detail = if (joinRequestCount > 0) "Join requests waiting: $joinRequestCount"
+                                else "Roster, meetings, events, roles and resources",
+                                icon = Icons.Outlined.Tune,
+                                onClick = onNavigateAdmin,
+                                modifier = Modifier.testTag("home_admin_shortcut")
+                            ) { Forward() }
+                        }
+                    }
+                }
+            }
+
+            if (resources.isNotEmpty()) {
+                item(key = "resources") {
+                    Section {
+                        RoomHeading("Resources")
+                        RoomSheet {
+                            resources.forEachIndexed { i, res ->
+                                if (i > 0) RoomDivider()
+                                RoomRow(
+                                    title = res.title,
+                                    detail = res.summary,
+                                    detailLines = 2,
+                                    onClick = {
+                                        runCatching { uriHandler.openUri(if (res.url.startsWith("http")) res.url else "https://${res.url}") }
+                                    }
+                                ) { Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = "Opens a link", modifier = Modifier.size(20.dp)) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Section(content: @Composable () -> Unit) {
+    Column(Modifier.padding(start = Edge, end = Edge, top = 18.dp)) { content() }
+}
+
+@Composable
+private fun Forward() = Icon(Icons.AutoMirrored.Outlined.ArrowForward, contentDescription = null, modifier = Modifier.size(20.dp))
+
+@Composable
+private fun Waiting(arrival: Arrival) = RoomSheet { if (arrival.error != null) RoomRow("Did not load") else LoadingRow() }
+
+@Composable
+private fun ChapterRow(title: String, arrival: Arrival, detail: String, value: String, onClick: () -> Unit) {
+    val shown = if (arrival.error != null) "Did not load" else if (arrival.loading) "Loading" else detail
+    RoomRow(title, detail = shown, onClick = onClick) {
+        if (value.isNotEmpty() && arrival.complete) Text(value, style = MaterialTheme.typography.titleLarge)
+    }
+}
+
+@Composable
+private fun HomeHeader(
+    member: MemberProfile?,
+    isAdmin: Boolean,
+    isDarkTheme: Boolean,
+    onToggleTheme: () -> Unit,
+    onEditProfile: () -> Unit,
+    onSignOut: () -> Unit
+) {
+    var open by remember { mutableStateOf(false) }
+    BrandRow {
+        Box {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .clip(MaterialTheme.shapes.small)
+                    .clickable(role = Role.Button, onClickLabel = "Open account menu") { open = true }
+                    .heightIn(min = 48.dp)
+                    .padding(horizontal = 10.dp)
+                    .testTag("account_menu_button"),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    GeekRoomLogoBadge(modifier = Modifier.size(width = 44.dp, height = 30.dp))
-                    Column {
-                        Text(
-                            text = "GEEK ROOM BVIMR",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onBackground,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "</> chapter.internal.hub",
-                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = onToggleTheme,
-                        modifier = Modifier.testTag("theme_toggle_button")
-                    ) {
-                        Icon(
-                            imageVector = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                            contentDescription = "Toggle theme",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    IconButton(
-                        onClick = onEditProfile,
-                        modifier = Modifier.testTag("edit_profile_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Edit,
-                            contentDescription = "Edit my profile",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    IconButton(
-                        onClick = onSignOut,
-                        modifier = Modifier.testTag("sign_out_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.Logout,
-                            contentDescription = "Sign out",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-        }
-
-        // Welcome Hero Card
-        item {
-            Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(
-                            Brush.linearGradient(
-                                listOf(
-                                    GeekTeal.copy(alpha = 0.16f),
-                                    Color.Transparent,
-                                    GeekOrange.copy(alpha = 0.12f)
-                                )
-                            )
-                        )
-                        .padding(18.dp)
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            MemberAvatar(
-                                name = currentMember?.displayName ?: "GR",
-                                photoUrl = currentMember?.photoUrl.orEmpty(),
-                                size = 50.dp
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Welcome back,",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Text(
-                                    text = currentMember?.displayName ?: "Chapter Member",
-                                    style = MaterialTheme.typography.headlineMedium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            if (currentMember != null) {
-                                TierBadge(currentMember.tierEnum)
-                                MonoTag(currentMember.chapterRole, accent = MaterialTheme.colorScheme.onSurface)
-                            }
-                            if (isAdmin) {
-                                StatusPill("ADMIN", GeekOrange, GeekOrangeContainer, leadingDot = true)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Live Meeting Check-In Spotlight
-        if (liveMeeting != null) {
-            item {
-                AnimatedVisibility(visible = true, enter = fadeIn() + slideInVertically()) {
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = if (alreadyCheckedInLive) TerminalGreenContainer.copy(alpha = 0.55f)
-                        else GeekTealContainer.copy(alpha = 0.7f),
-                        border = BorderStroke(
-                            1.5.dp,
-                            if (alreadyCheckedInLive) TerminalGreen.copy(alpha = 0.55f)
-                            else GeekTeal.copy(alpha = 0.7f)
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                MeetingStatusBadge(liveMeeting.statusEnum)
-                                Text(
-                                    text = liveMeeting.meetingDateLabel,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                            Text(
-                                text = liveMeeting.title,
-                                style = MaterialTheme.typography.titleLarge,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    Icons.Rounded.LocationOn,
-                                    contentDescription = "Venue",
-                                    tint = GeekTeal,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = liveMeeting.venue,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            if (alreadyCheckedInLive) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.TaskAlt,
-                                        contentDescription = "Checked in",
-                                        tint = TerminalGreen,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                    Text(
-                                        text = "Attendance recorded for this session",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = TerminalGreen
-                                    )
-                                }
-                            } else {
-                                Button(
-                                    onClick = { onOpenCheckIn(liveMeeting) },
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = GeekTeal,
-                                        contentColor = Color(0xFF041D21)
-                                    ),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(48.dp)
-                                        .testTag("home_live_checkin_button")
-                                ) {
-                                    Icon(Icons.Rounded.QrCode2, contentDescription = "Check in", modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(8.dp))
-                                    Text("Check In with Meeting Code", fontWeight = FontWeight.Bold)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 2x2 Bento KPI Grid
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    AnimatedKpiCard(
-                        title = "Members",
-                        value = stats.totalMembers,
-                        subtitle = "${stats.coreCount} core · ${stats.crewCount} crew",
-                        icon = Icons.Rounded.Groups,
-                        accent = GeekTeal,
-                        modifier = Modifier.weight(1f),
-                        onClick = onNavigatePeople
-                    )
-                    AnimatedKpiCard(
-                        title = "Attendance",
-                        value = stats.overallAttendancePercent,
-                        suffix = "%",
-                        subtitle = "Your score: ${stats.myAttendancePercent}%",
-                        icon = Icons.Rounded.HowToReg,
-                        accent = TerminalGreen,
-                        modifier = Modifier.weight(1f),
-                        onClick = onNavigateAttendance
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    AnimatedKpiCard(
-                        title = "Events",
-                        value = stats.activeEventsCount,
-                        subtitle = "${events.size} total planned",
-                        icon = Icons.Rounded.Event,
-                        accent = GeekOrange,
-                        modifier = Modifier.weight(1f),
-                        onClick = onNavigateEvents
-                    )
-                    AnimatedKpiCard(
-                        title = "Projects",
-                        value = stats.totalProjectsCount,
-                        subtitle = "${stats.shippedProjectsCount} shipped builds",
-                        icon = Icons.Rounded.Code,
-                        accent = GeekTeal,
-                        modifier = Modifier.weight(1f),
-                        onClick = onNavigateEvents
-                    )
-                }
-            }
-        }
-
-        item { homeTools() }
-
-        // Admin Shortcut Banner
-        if (isAdmin) {
-            item {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = GeekOrangeContainer.copy(alpha = 0.6f),
-                    border = BorderStroke(1.dp, GeekOrange.copy(alpha = 0.45f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .clickable(onClick = onNavigateAdmin)
-                        .testTag("home_admin_shortcut")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .background(GeekOrange.copy(alpha = 0.2f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Rounded.Shield, contentDescription = "Admin panel", tint = GeekOrange)
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Open Admin Control Panel", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-                            Text(
-                                if (joinRequestCount > 0) "Join requests waiting: $joinRequestCount"
-                                else "Manage roster, events, task maps, meetings & resources", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-            }
-        }
-
-        // My Assigned Event Tasks
-        item {
-            SectionHeader(
-                title = "My Event Tasks",
-                codeTag = "//tasks",
-                actionLabel = "All Events",
-                onAction = onNavigateEvents
-            )
-        }
-        if (myAssignments.isEmpty()) {
-            item {
-                EmptyStateCard(
-                    icon = Icons.Rounded.TaskAlt,
-                    title = "No event tasks assigned yet",
-                    message = "When the Core team maps your role to an upcoming Geek Room BVIMR event, your responsibilities appear here."
+                Text(
+                    member?.displayName?.trim()?.substringBefore(' ')?.take(12)?.ifBlank { null } ?: "Account",
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1
                 )
+                Icon(Icons.Outlined.ExpandMore, contentDescription = null, modifier = Modifier.size(20.dp))
             }
-        } else {
-            items(myAssignments.take(3), key = { it.id }) { task ->
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .clickable { onUpdateMyTask(task) }
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = task.roleTitle,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.weight(1f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            ContributionBadge(task.statusEnum)
-                        }
-                        MonoTag(task.eventTitle, accent = GeekOrange)
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                if (member != null) {
+                    Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                        Text(member.displayName, style = MaterialTheme.typography.titleMedium)
                         Text(
-                            text = task.taskDescription,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        task.dueAt?.let { Text("Due ${formatWhen(it)}", style = MaterialTheme.typography.bodySmall, color = GeekOrange) }
-                    }
-                }
-            }
-        }
-
-        // Active Events Progress
-        item {
-            SectionHeader(
-                title = "Event Roadmap",
-                codeTag = "//events",
-                actionLabel = "View Map",
-                onAction = onNavigateEvents
-            )
-        }
-        if (events.isEmpty()) {
-            item {
-                EmptyStateCard(
-                    icon = Icons.Rounded.Event,
-                    title = "No events scheduled yet",
-                    message = if (isAdmin) "Head to the Admin Panel to create your first hackathon, workshop, or speaker session."
-                    else "Upcoming Geek Room BVIMR events and role maps will sync here live.",
-                    actionLabel = if (isAdmin) "Open Admin" else null,
-                    onAction = if (isAdmin) onNavigateAdmin else null
-                )
-            }
-        } else {
-            items(events.take(3), key = { it.id }) { event ->
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .clickable { onOpenEvent(event) }
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            EventStatusBadge(event.statusEnum)
-                            Text(
-                                text = "${event.progressInt}%",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = GeekTeal
-                            )
-                        }
-                        Text(event.title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                        Text(
-                            text = "${event.eventDateLabel} · ${event.venue} · Lead: ${event.leadName}",
+                            listOfNotNull(member.chapterRole.ifBlank { null }, member.tierEnum.label, "Admin".takeIf { isAdmin })
+                                .distinct().joinToString(", "),
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        BrandedProgressBar(progress = event.progressInt / 100f)
                     }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
+                val item: @Composable (String, ImageVector, String, () -> Unit) -> Unit = { label, icon, tag, action ->
+                    DropdownMenuItem(
+                        text = { Text(label, style = MaterialTheme.typography.bodyLarge) },
+                        leadingIcon = { Icon(icon, contentDescription = null) },
+                        onClick = {
+                            open = false
+                            action()
+                        },
+                        modifier = Modifier.testTag(tag)
+                    )
+                }
+                item("Edit my profile", Icons.Outlined.Edit, "edit_profile_button", onEditProfile)
+                item(
+                    if (isDarkTheme) "Turn the lights on" else "Turn the lights off",
+                    if (isDarkTheme) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
+                    "theme_toggle_button",
+                    onToggleTheme
+                )
+                item("Sign out", Icons.AutoMirrored.Outlined.Logout, "sign_out_button", onSignOut)
             }
         }
+    }
+}
 
-        // Chapter Resources
-        if (resources.isNotEmpty()) {
-            item {
-                SectionHeader(title = "Chapter Resources", codeTag = "//docs")
-            }
-            items(resources, key = { it.id }) { res ->
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable {
-                            runCatching {
-                                val normalized = if (res.url.startsWith("http")) res.url else "https://${res.url}"
-                                uriHandler.openUri(normalized)
-                            }
-                        }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(MaterialTheme.colorScheme.primaryContainer),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Rounded.FolderSpecial, contentDescription = res.title, tint = GeekTeal, modifier = Modifier.size(20.dp))
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(res.title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-                            Text(res.summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = "Open link", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-                    }
-                }
+/** What is happening now: check in, or see what is next. */
+@Composable
+private fun NowBand(
+    arrived: ChapterArrival,
+    live: Meeting?,
+    myRecord: AttendanceRecord?,
+    next: Meeting?,
+    onCheckIn: (Meeting) -> Unit,
+    onOpenAttendance: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalRoomColors.current
+    val meeting = live ?: next
+    val line = when {
+        live != null -> listOf("Live now", live.venue)
+        next != null -> listOf("Next", next.startsAt?.let { formatWhen(it) } ?: next.meetingDateLabel, next.venue)
+        else -> emptyList()
+    }.filter { it.isNotBlank() }.joinToString(", ")
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(colors.band)
+            .then(if (live == null) Modifier.clickable(onClickLabel = "Open attendance", onClick = onOpenAttendance) else Modifier)
+            .padding(horizontal = Edge, vertical = 16.dp)
+    ) {
+        if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.bodyMedium, color = colors.onBand)
+        Text(
+            meeting?.title ?: when {
+                arrived.meetings.error != null -> "Meetings did not load"
+                arrived.meetings.loading -> "Opening the room"
+                else -> "No meeting planned"
+            },
+            style = MaterialTheme.typography.headlineLarge,
+            color = colors.onBand
+        )
+        if (live == null) return@Column
+        Spacer(Modifier.height(12.dp))
+        if (myRecord == null) {
+            Button(
+                onClick = { onCheckIn(live) },
+                // Whether this person is already in is not known until attendance arrives.
+                enabled = !arrived.attendance.loading,
+                shape = MaterialTheme.shapes.small,
+                colors = bandButtonColors(),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("home_live_checkin_button")
+            ) { Text(if (arrived.attendance.loading) "Loading" else "Check in", style = MaterialTheme.typography.labelLarge) }
+        } else {
+            Row(
+                Modifier.heightIn(min = 52.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(Icons.Outlined.Check, contentDescription = null, tint = colors.onBand)
+                Text(
+                    when (myRecord.statusEnum) {
+                        AttendanceStatus.PRESENT -> "You are checked in"
+                        AttendanceStatus.LATE -> "You are checked in, marked late"
+                        AttendanceStatus.EXCUSED -> "You are marked excused"
+                        AttendanceStatus.ABSENT -> "You are marked absent"
+                    },
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colors.onBand
+                )
             }
         }
+    }
+}
 
-        item { Spacer(Modifier.height(16.dp)) }
+/** Name tags of the people who came, the user's own first. */
+@Composable
+private fun InTheRoom(room: RoomData, currentUserId: String, onOpenAttendance: () -> Unit) {
+    val here = remember(room, currentUserId) { room.here.sortedByDescending { it.id == currentUserId } }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClickLabel = "Open attendance", onClick = onOpenAttendance)
+            .padding(horizontal = Edge)
+            .padding(top = 10.dp, bottom = 6.dp)
+    ) {
+        RoomHeading(if (room.live) "In the room" else "At the last meeting", note = "${here.size} of ${room.people.size}")
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val slots = ((maxWidth + 14.dp) / (58.dp + 14.dp)).toInt().coerceIn(3, 10)
+            val shown = if (here.size > slots) here.take(slots - 1) else here
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = if (here.size >= slots) Arrangement.SpaceBetween else Arrangement.spacedBy(14.dp)
+            ) {
+                shown.forEachIndexed { i, person ->
+                    NameTag(initialsOf(person.name), person.name, i, swing = room.live && person.id == currentUserId)
+                }
+                val more = here.size - shown.size
+                if (more > 0) NameTag("+$more", "and $more more", 1)
+            }
+        }
     }
 }

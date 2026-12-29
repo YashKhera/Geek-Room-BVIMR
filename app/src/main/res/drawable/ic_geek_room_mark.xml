@@ -1,35 +1,33 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Traced from geek_room_logo.png. The logo keeps its own colours; the app theme does not use them. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="96dp"
-    android:height="64dp"
-    android:viewportWidth="96"
-    android:viewportHeight="64">
-    <!-- Left Teal Bracket < -->
-    <path
-        android:pathData="M30,14 L12,32 L30,50"
-        android:strokeColor="#29A8B5"
-        android:strokeWidth="7.2"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
-    <!-- Right Teal Bracket > -->
-    <path
-        android:pathData="M66,14 L84,32 L66,50"
-        android:strokeColor="#29A8B5"
-        android:strokeWidth="7.2"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
-    <!-- Center Orange Slash / -->
-    <path
-        android:pathData="M54,6 L42,58"
-        android:strokeColor="#F26E1E"
-        android:strokeWidth="7.4"
-        android:strokeLineCap="round" />
-    <!-- Left Eye -->
-    <path
-        android:fillColor="#F8FAFC"
-        android:pathData="M34,32 m-5.2,0 a5.2,5.2 0 1,0 10.4,0 a5.2,5.2 0 1,0 -10.4,0" />
-    <!-- Right Eye -->
-    <path
-        android:fillColor="#F8FAFC"
-        android:pathData="M62,32 m-5.2,0 a5.2,5.2 0 1,0 10.4,0 a5.2,5.2 0 1,0 -10.4,0" />
+    android:height="66dp"
+    android:viewportWidth="792"
+    android:viewportHeight="544">
+    <group
+        android:translateX="-223"
+        android:translateY="-118">
+        <path
+            android:pathData="M488,151 L253,387 L488,621 L488,512"
+            android:strokeColor="#2BABB4"
+            android:strokeWidth="42"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path
+            android:pathData="M749,150 L984,353 L749,553 L825,620"
+            android:strokeColor="#2BABB4"
+            android:strokeWidth="42"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path
+            android:fillColor="#F37A1F"
+            android:pathData="M707,129 Q676,138 656,157 Q644,182 632,222 L543,545 Q533,575 533,597 Q541,632 561,650 Z" />
+        <path
+            android:fillColor="#23211C"
+            android:pathData="M406,370 a58,58 0 1,0 116,0 a58,58 0 1,0 -116,0 Z" />
+        <path
+            android:fillColor="#23211C"
+            android:pathData="M707,370 a58,58 0 1,0 116,0 a58,58 0 1,0 -116,0 Z" />
+    </group>
 </vector>

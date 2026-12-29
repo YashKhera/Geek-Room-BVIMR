@@ -2,51 +2,48 @@ package com.example.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.CalendarMonth
-import androidx.compose.material.icons.rounded.Campaign
-import androidx.compose.material.icons.rounded.ChevronLeft
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ConfirmationNumber
-import androidx.compose.material.icons.rounded.EmojiEvents
-import androidx.compose.material.icons.rounded.FileDownload
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.PersonAdd
-import androidx.compose.material.icons.rounded.PhotoLibrary
-import androidx.compose.material.icons.rounded.School
-import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.SwapHoriz
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Campaign
+import androidx.compose.material.icons.outlined.ChevronLeft
+import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.ConfirmationNumber
+import androidx.compose.material.icons.outlined.EmojiEvents
+import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.PersonAdd
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.School
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -59,12 +56,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -99,14 +100,33 @@ import com.example.export.shareFile
 import com.example.export.writeAttendanceCsv
 import com.example.export.writeAttendancePdf
 import com.example.ui.components.DomainChips
-import com.example.ui.components.MemberAvatar
-import com.example.ui.components.MonoTag
-import com.example.ui.components.SectionHeader
 import com.example.ui.components.addToPhoneCalendar
 import com.example.ui.components.formatWhen
 import com.example.ui.components.openIntent
-import com.example.ui.theme.GeekOrange
-import com.example.ui.theme.GeekTeal
+import com.example.ui.room.Arrival
+import com.example.ui.room.ChapterArrival
+import com.example.ui.room.DeleteButton
+import com.example.ui.room.EditButton
+import com.example.ui.room.PersonTag
+import com.example.ui.room.RoomArt
+import com.example.ui.room.RoomButton
+import com.example.ui.room.RoomChoices
+import com.example.ui.room.RoomDivider
+import com.example.ui.room.RoomField
+import com.example.ui.room.RoomHeading
+import com.example.ui.room.RoomNote
+import com.example.ui.room.RoomPage
+import com.example.ui.room.RoomQuietButton
+import com.example.ui.room.RoomRow
+import com.example.ui.room.RoomSearch
+import com.example.ui.room.RoomSheet
+import com.example.ui.room.RoomSwitch
+import com.example.ui.room.RoomSwitcher
+import com.example.ui.room.RoomTag
+import com.example.ui.room.RowActions
+import com.example.ui.room.SheetHeading
+import com.example.ui.room.SheetText
+import com.example.ui.room.Tone
 import com.example.ui.viewmodel.CommunityViewModel
 import com.google.firebase.Timestamp
 import java.io.File
@@ -117,54 +137,63 @@ import java.util.Locale
 import kotlinx.coroutines.launch
 
 enum class ChapterPage(val label: String, val icon: ImageVector, val adminOnly: Boolean = false) {
-    ANNOUNCEMENTS("Announcements", Icons.Rounded.Campaign),
-    CALENDAR("Calendar", Icons.Rounded.CalendarMonth),
-    PASSES("Event passes", Icons.Rounded.ConfirmationNumber),
-    LEADERBOARD("Leaderboard", Icons.Rounded.EmojiEvents),
-    GALLERY("Gallery", Icons.Rounded.PhotoLibrary),
-    ALUMNI("Alumni & past teams", Icons.Rounded.School),
-    INVITES("Invites", Icons.Rounded.PersonAdd, adminOnly = true),
-    ADMINS("Admins", Icons.Rounded.Shield, adminOnly = true),
-    EXPORT("Attendance report", Icons.Rounded.FileDownload, adminOnly = true),
-    HANDOVER("Team handover", Icons.Rounded.SwapHoriz, adminOnly = true),
-    ACTIVITY("Activity log", Icons.Rounded.History, adminOnly = true)
+    ANNOUNCEMENTS("Announcements", Icons.Outlined.Campaign),
+    CALENDAR("Calendar", Icons.Outlined.CalendarMonth),
+    PASSES("Event passes", Icons.Outlined.ConfirmationNumber),
+    LEADERBOARD("Leaderboard", Icons.Outlined.EmojiEvents),
+    GALLERY("Gallery", Icons.Outlined.PhotoLibrary),
+    ALUMNI("Alumni & past teams", Icons.Outlined.School),
+    INVITES("Invites", Icons.Outlined.PersonAdd, adminOnly = true),
+    ADMINS("Admins", Icons.Outlined.Shield, adminOnly = true),
+    EXPORT("Attendance report", Icons.Outlined.FileDownload, adminOnly = true),
+    HANDOVER("Team handover", Icons.Outlined.SwapHoriz, adminOnly = true),
+    ACTIVITY("Activity log", Icons.Outlined.History, adminOnly = true)
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PageLinks(pages: List<ChapterPage>, onOpen: (ChapterPage) -> Unit) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        pages.forEach { page ->
-            AssistChip(
+    Column {
+        pages.forEachIndexed { i, page ->
+            if (i > 0) RoomDivider()
+            RoomRow(
+                page.label,
+                icon = page.icon,
                 onClick = { onOpen(page) },
-                label = { Text(page.label) },
-                leadingIcon = { Icon(page.icon, contentDescription = null, modifier = Modifier.size(18.dp)) },
                 modifier = Modifier.testTag("page_${page.name.lowercase()}")
-            )
+            ) { Icon(Icons.AutoMirrored.Outlined.ArrowForward, contentDescription = null, modifier = Modifier.size(20.dp)) }
         }
     }
 }
 
-/** Home-screen block: the newest announcements, then links to the tools every member has. */
+/** Home-screen block: the newest announcements, then the tools every member has. */
 @Composable
 fun HomeTools(vm: CommunityViewModel, onOpen: (ChapterPage) -> Unit) {
     val announcements by vm.announcements.collectAsStateWithLifecycle()
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        SectionHeader(
-            title = "Announcements", codeTag = "//news",
-            actionLabel = "See all", onAction = { onOpen(ChapterPage.ANNOUNCEMENTS) }
-        )
-        Loaded(announcements, "No announcements yet.") { items ->
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items.sortedByDescending { it.pinned }.take(2).forEach { item ->
-                    ToolCard(onClick = { onOpen(ChapterPage.ANNOUNCEMENTS) }) {
-                        Text(item.title, style = MaterialTheme.typography.titleSmall)
-                        Text(item.body, style = MaterialTheme.typography.bodySmall, maxLines = 2)
+    HomeToolsContent(announcements, onOpen)
+}
+
+@Composable
+internal fun HomeToolsContent(announcements: UiState<List<Announcement>>, onOpen: (ChapterPage) -> Unit) {
+    val openNews = { onOpen(ChapterPage.ANNOUNCEMENTS) }
+    Column {
+        RoomHeading("Announcements", action = "See all", onAction = openNews)
+        when (announcements) {
+            UiState.Loading -> RoomSheet { LoadingRow() }
+            is UiState.Error -> FailedNote(announcements.message, "Announcements did not load")
+            is UiState.Success -> if (announcements.data.isEmpty()) {
+                RoomNote("Nothing announced yet", "News from the Core Team and domain leads will be pinned here.", RoomArt.BOARD)
+            } else {
+                RoomSheet {
+                    announcements.data.sortedByDescending { it.pinned }.take(2).forEachIndexed { i, item ->
+                        if (i > 0) RoomDivider()
+                        RoomRow(item.title, detail = item.body, detailLines = 2, onClick = openNews)
                     }
                 }
             }
         }
-        PageLinks(ChapterPage.entries.filter { !it.adminOnly }, onOpen)
+        Spacer(Modifier.height(18.dp))
+        RoomHeading("Around the room")
+        RoomSheet { PageLinks(ChapterPage.entries.filter { !it.adminOnly && it != ChapterPage.ANNOUNCEMENTS }, onOpen) }
     }
 }
 
@@ -180,7 +209,8 @@ data class ChapterData(
     val attendance: List<AttendanceRecord>,
     val events: List<ChapterEvent>,
     val assignments: List<EventAssignment>,
-    val projects: List<MemberProject>
+    val projects: List<MemberProject>,
+    val arrived: ChapterArrival = ChapterArrival()
 ) {
     /** Domains this user may post to; "" is the whole chapter. */
     val manageableDomains: List<String>
@@ -199,12 +229,23 @@ fun ChapterPageScreen(
     onBack: () -> Unit,
     onAddMember: () -> Unit
 ) {
-    Column(modifier = Modifier.fillMaxSize()) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp)) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back") }
-            Text(page.label, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground)
+    RoomPage(page.label, onBack) {
+        if (page.adminOnly && !data.isAdmin) {
+            RoomNote("Admins only", "Ask a chapter admin if you need something changed here.")
+            return@RoomPage
         }
-        if (page.adminOnly && !data.isAdmin) return@Column
+        // These pages count or list chapter data, so they wait for the lists they use.
+        val needs = when (page) {
+            ChapterPage.CALENDAR -> data.arrived.meetings + data.arrived.events
+            ChapterPage.LEADERBOARD -> data.arrived.turnout + data.arrived.roles + data.arrived.projects
+            ChapterPage.EXPORT -> data.arrived.turnout
+            ChapterPage.INVITES, ChapterPage.HANDOVER, ChapterPage.ALUMNI -> data.arrived.members
+            else -> Arrival()
+        }
+        if (!needs.complete) {
+            WaitingNote(needs)
+            return@RoomPage
+        }
         when (page) {
             ChapterPage.ANNOUNCEMENTS -> AnnouncementsPage(data, vm)
             ChapterPage.CALENDAR -> CalendarPage(data)
@@ -226,15 +267,11 @@ fun ChapterPageScreen(
 @Composable
 private fun ScrollPage(content: @Composable ColumnScope.() -> Unit) {
     Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 32.dp),
         content = content
     )
 }
 
-// ---------------------------------------------------------------------------
-// Announcements
-// ---------------------------------------------------------------------------
 @Composable
 private fun AnnouncementsPage(data: ChapterData, vm: CommunityViewModel) {
     val state by vm.announcements.collectAsStateWithLifecycle()
@@ -242,25 +279,24 @@ private fun AnnouncementsPage(data: ChapterData, vm: CommunityViewModel) {
     var creating by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<Announcement?>(null) }
     ScrollPage {
-        if (data.manageableDomains.isNotEmpty()) Button(onClick = { creating = true }) { Text("New announcement") }
-        Loaded(state, "No announcements yet.") { items ->
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (data.manageableDomains.isNotEmpty()) PageAction("New announcement") { creating = true }
+        Loaded(state, "Nothing announced yet", "News from the Core Team and domain leads will be pinned here.") { items ->
+            Column {
                 items.sortedByDescending { it.pinned }.forEach { item ->
-                    ToolCard {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            if (item.pinned) MonoTag("PINNED", accent = GeekOrange)
-                            MonoTag(domainLabel(item.domain))
-                        }
-                        Text(item.title, style = MaterialTheme.typography.titleMedium)
-                        Text(item.body, style = MaterialTheme.typography.bodyMedium)
-                        Muted("${item.createdByName}${item.createdAt?.let { " · " + formatWhen(it) }.orEmpty()}")
-                        if (item.domain in data.manageableDomains) {
-                            Row {
-                                TextButton(onClick = { editing = item }) { Text("Edit") }
-                                TextButton(onClick = { deleting = item }) { Text("Delete") }
+                    RoomRow(
+                        item.title,
+                        detail = listOf(domainLabel(item.domain), item.createdByName, item.createdAt?.let(::formatWhen).orEmpty())
+                            .filter { it.isNotBlank() }.joinToString(", "),
+                        detailLines = 3,
+                        below = {
+                            Text(item.body, style = MaterialTheme.typography.bodyLarge)
+                            if (item.domain in data.manageableDomains) RowActions {
+                                EditButton("announcement") { editing = item }
+                                DeleteButton("announcement") { deleting = item }
                             }
                         }
-                    }
+                    ) { if (item.pinned) RoomTag("Pinned", Tone.MARKED) }
+                    RoomDivider()
                 }
             }
         }
@@ -282,10 +318,7 @@ private fun AnnouncementsPage(data: ChapterData, vm: CommunityViewModel) {
             Field("Title", title) { title = it.take(100) }
             Field("Message", body, singleLine = false) { body = it.take(1000) }
             DomainChips("Who is it for?", data.manageableDomains, domain) { domain = it }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Switch(checked = pinned, onCheckedChange = { pinned = it })
-                Text("Pin to the top")
-            }
+            RoomSwitch("Pin to the top", pinned) { pinned = it }
         }
     }
     deleting?.let { item ->
@@ -293,9 +326,6 @@ private fun AnnouncementsPage(data: ChapterData, vm: CommunityViewModel) {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Calendar
-// ---------------------------------------------------------------------------
 @Composable
 private fun CalendarPage(data: ChapterData) {
     val context = LocalContext.current
@@ -309,74 +339,109 @@ private fun CalendarPage(data: ChapterData) {
         month = next.get(Calendar.MONTH)
         day = 1
     }
+    fun isToday(cell: Int) = cell == today.get(Calendar.DAY_OF_MONTH) &&
+        month == today.get(Calendar.MONTH) && year == today.get(Calendar.YEAR)
     val monthName = remember(year, month) {
         val first = Calendar.getInstance().apply { clear(); set(year, month, 1) }
         SimpleDateFormat("LLLL yyyy", Locale.ENGLISH).format(first.time)
     }
 
     ScrollPage {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { move(-1) }) { Icon(Icons.Rounded.ChevronLeft, contentDescription = "Previous month") }
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)) {
+            IconButton(onClick = { move(-1) }) { Icon(Icons.Outlined.ChevronLeft, contentDescription = "Previous month") }
             Text(monthName, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
-            IconButton(onClick = { move(1) }) { Icon(Icons.Rounded.ChevronRight, contentDescription = "Next month") }
+            IconButton(onClick = { move(1) }) { Icon(Icons.Outlined.ChevronRight, contentDescription = "Next month") }
         }
-        Column {
+        Column(Modifier.padding(horizontal = 12.dp)) {
             Row {
                 listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun").forEach {
-                    Text(it, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
+                    Text(it, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
                 }
             }
             monthCells(year, month).chunked(7).forEach { week ->
                 Row {
                     (week + List<Int?>(7 - week.size) { null }).forEach { cell ->
-                        val busy = cell != null && (
-                            data.meetings.any { isOnDay(it.startsAt, year, month, cell) } ||
-                                data.events.any { isOnDay(it.startsAt, year, month, cell) }
-                            )
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (cell != null && cell == day) MaterialTheme.colorScheme.primaryContainer
-                            else MaterialTheme.colorScheme.background,
-                            modifier = Modifier.weight(1f).aspectRatio(1f).padding(2.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .then(if (cell != null) Modifier.clickable { day = cell } else Modifier)
-                        ) {
-                            if (cell != null) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                                    Text("$cell", fontWeight = if (busy) FontWeight.Bold else FontWeight.Normal)
-                                    Text(if (busy) "•" else " ", color = GeekOrange)
-                                }
-                            }
-                        }
+                        val meetingDay = cell != null && data.meetings.any { isOnDay(it.startsAt, year, month, cell) }
+                        val eventDay = cell != null && data.events.any { isOnDay(it.startsAt, year, month, cell) }
+                        DayCell(cell, cell == day, cell != null && isToday(cell), meetingDay, eventDay, "$cell $monthName", Modifier.weight(1f)) { day = it }
                     }
                 }
             }
         }
+        Row(
+            Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            DayMark(MaterialTheme.colorScheme.onSurface)
+            Muted("Meeting", Modifier.padding(end = 12.dp))
+            DayMark(MaterialTheme.colorScheme.onSurface, hollow = true)
+            Muted("Event")
+        }
+        RoomDivider()
 
         val meetings = data.meetings.filter { isOnDay(it.startsAt, year, month, day) }
         val events = data.events.filter { isOnDay(it.startsAt, year, month, day) }
-        if (meetings.isEmpty() && events.isEmpty()) Muted("Nothing on $day $monthName.")
+        SheetHeading("$day $monthName")
+        if (meetings.isEmpty() && events.isEmpty()) SheetText("Nothing planned on this day.")
         (meetings.map { CalendarItem("Meeting", it.title, it.venue, it.startsAt) } +
             events.map { CalendarItem("Event", it.title, it.venue, it.startsAt) })
             .sortedBy { it.startsAt?.seconds }
             .forEach { item ->
-                ToolCard {
-                    MonoTag(item.kind, accent = if (item.kind == "Event") GeekOrange else GeekTeal)
-                    Text(item.title, style = MaterialTheme.typography.titleMedium)
-                    Muted("${item.startsAt?.let(::formatWhen).orEmpty()} · ${item.venue}")
-                    item.startsAt?.let { at ->
-                        TextButton(onClick = { addToPhoneCalendar(context, item.title, item.venue, at) }) { Text("Add to phone calendar") }
+                RoomRow(
+                    item.title,
+                    detail = listOf(item.startsAt?.let(::formatWhen).orEmpty(), item.venue).filter { it.isNotBlank() }.joinToString(", "),
+                    detailLines = 2,
+                    below = item.startsAt?.let { at ->
+                        { RoomQuietButton("Add to phone calendar") { addToPhoneCalendar(context, item.title, item.venue, at) } }
                     }
-                }
+                ) { RoomTag(item.kind) }
+                RoomDivider()
             }
+    }
+}
+
+@Composable
+private fun DayMark(color: Color, hollow: Boolean = false) =
+    Box(Modifier.size(8.dp).then(if (hollow) Modifier.border(2.dp, color) else Modifier.background(color)))
+
+@Composable
+private fun DayCell(
+    cell: Int?, selected: Boolean, today: Boolean, meeting: Boolean, event: Boolean, description: String, modifier: Modifier, onSelect: (Int) -> Unit
+) {
+    if (cell == null) {
+        Box(modifier.heightIn(min = 48.dp))
+        return
+    }
+    val ink = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+    Column(
+        modifier
+            .padding(1.dp)
+            .heightIn(min = 48.dp)
+            .clip(MaterialTheme.shapes.small)
+            .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent)
+            .then(if (today) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, MaterialTheme.shapes.small) else Modifier)
+            .selectable(selected = selected) { onSelect(cell) }
+            .semantics(mergeDescendants = true) {
+                contentDescription = description + (if (today) ", today" else "") + (if (meeting) ", has a meeting" else "") + (if (event) ", has an event" else "")
+            },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text(
+            "$cell",
+            color = ink,
+            style = if (meeting || event) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.clearAndSetSemantics { }
+        )
+        Row(Modifier.heightIn(min = 8.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            if (meeting) DayMark(ink)
+            if (event) DayMark(ink, hollow = true)
+        }
     }
 }
 
 private data class CalendarItem(val kind: String, val title: String, val venue: String, val startsAt: Timestamp?)
 
-// ---------------------------------------------------------------------------
-// Leaderboard
-// ---------------------------------------------------------------------------
 @Composable
 private fun LeaderboardPage(data: ChapterData) {
     var thisMonth by remember { mutableStateOf(true) }
@@ -392,31 +457,30 @@ private fun LeaderboardPage(data: ChapterData) {
         )
     }
     ScrollPage {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = thisMonth, onClick = { thisMonth = true }, label = { Text("This month") })
-            FilterChip(selected = !thisMonth, onClick = { thisMonth = false }, label = { Text("All time") })
-        }
-        Muted(
-            "Present $POINTS_PRESENT, late $POINTS_LATE, finished event task $POINTS_TASK, " +
+        RoomSwitcher(
+            listOf(true, false), thisMonth, { if (it) "This month" else "All time" },
+            modifier = Modifier.padding(16.dp)
+        ) { thisMonth = it }
+        SheetText(
+            "Points: present $POINTS_PRESENT, late $POINTS_LATE, finished event task $POINTS_TASK, " +
                 "shipped project $POINTS_PROJECT for the owner and each collaborator."
         )
-        if (rows.isEmpty()) Muted("No points yet.")
+        RoomDivider()
+        if (rows.isEmpty()) RoomNote("No points yet", "They start with the next check-in, finished task or shipped project.", RoomArt.HOOKS)
         rows.take(50).forEach { row ->
-            ToolCard {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("#${row.rank}", style = MaterialTheme.typography.titleMedium, color = GeekOrange)
-                    MemberAvatar(row.member.displayName, row.member.photoUrl, size = 32.dp)
-                    Text(row.member.displayName, modifier = Modifier.weight(1f))
-                    Text("${row.points}", style = MaterialTheme.typography.titleMedium, color = GeekTeal)
+            RoomRow(
+                row.member.displayName,
+                detail = row.member.domainEnum.label,
+                leading = {
+                    Text("${row.rank}", style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center, modifier = Modifier.widthIn(min = 30.dp))
+                    PersonTag(row.member.displayName, row.member.photoUrl)
                 }
-            }
+            ) { Text("${row.points}", style = MaterialTheme.typography.titleLarge) }
+            RoomDivider()
         }
     }
 }
 
-// ---------------------------------------------------------------------------
-// Gallery
-// ---------------------------------------------------------------------------
 private val IMAGE_LINK = Regex("\\.(jpe?g|png|webp|gif)(\\?.*)?$", RegexOption.IGNORE_CASE)
 
 @Composable
@@ -425,30 +489,33 @@ private fun GalleryPage(data: ChapterData, vm: CommunityViewModel) {
     val uriHandler = LocalUriHandler.current
     var adding by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<GalleryItem?>(null) }
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item { Button(onClick = { adding = true }) { Text("Add photo or album link") } }
+    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
+        item { PageAction("Add photo or album link") { adding = true } }
         val items = (state as? UiState.Success)?.data
-        if (items.isNullOrEmpty()) item { Loaded(state, "No photos yet.") { } }
+        if (items.isNullOrEmpty()) item { Loaded(state, "No photos yet", "Add a link to an event album, and everyone can open it.") { } }
         items(items.orEmpty(), key = { it.id }) { photo ->
-            ToolCard(onClick = { runCatching { uriHandler.openUri(photo.url) } }) {
-                if (IMAGE_LINK.containsMatchIn(photo.url)) {
-                    AsyncImage(
-                        model = photo.url,
-                        contentDescription = photo.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 260.dp).clip(RoundedCornerShape(10.dp))
-                    )
-                }
-                Text(photo.title, style = MaterialTheme.typography.titleMedium)
-                Muted(listOf(photo.eventTitle, "added by ${photo.addedByName}", "tap to open").filter { it.isNotBlank() }.joinToString(" · "))
-                if (data.isAdmin || photo.addedByUid == data.currentUserId) {
-                    TextButton(onClick = { deleting = photo }) { Text("Remove") }
-                }
+            if (IMAGE_LINK.containsMatchIn(photo.url)) {
+                AsyncImage(
+                    model = photo.url,
+                    contentDescription = photo.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 160.dp, max = 300.dp)
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .clickable { runCatching { uriHandler.openUri(photo.url) } }
+                )
             }
+            RoomRow(
+                photo.title,
+                detail = listOf(photo.eventTitle, "Added by ${photo.addedByName}").filter { it.isNotBlank() }.joinToString(", "),
+                detailLines = 2,
+                onClick = { runCatching { uriHandler.openUri(photo.url) } }
+            ) {
+                if (data.isAdmin || photo.addedByUid == data.currentUserId) DeleteButton("photo") { deleting = photo }
+                Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = "Opens a link", modifier = Modifier.size(20.dp))
+            }
+            RoomDivider()
         }
     }
     if (adding) {
@@ -463,16 +530,9 @@ private fun GalleryPage(data: ChapterData, vm: CommunityViewModel) {
             onSave = { vm.addGalleryItem(title, url, eventTitle) { adding = false } }
         ) {
             Field("Title", title) { title = it.take(100) }
-            Field("Link (Google Photos, Drive or an image)", url) { url = it.take(500) }
-            Muted("Make sure the album is shared, so others can open it.")
-            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                data.events.forEach { event ->
-                    FilterChip(
-                        selected = eventTitle == event.title,
-                        onClick = { eventTitle = if (eventTitle == event.title) "" else event.title },
-                        label = { Text(event.title) }
-                    )
-                }
+            RoomField("Link", url, note = "Google Photos, Drive or a picture. Share the album first, so others can open it.", keyboard = KeyboardOptions(keyboardType = KeyboardType.Uri)) { url = it.take(500) }
+            if (data.events.isNotEmpty()) RoomChoices(data.events.map { it.title }.distinct(), eventTitle, { it }, label = "Which event? (optional)") {
+                eventTitle = if (eventTitle == it) "" else it
             }
         }
     }
@@ -481,84 +541,84 @@ private fun GalleryPage(data: ChapterData, vm: CommunityViewModel) {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Alumni and past core teams
-// ---------------------------------------------------------------------------
 @Composable
 private fun AlumniPage(data: ChapterData, vm: CommunityViewModel) {
     val teams by vm.coreTeams.collectAsStateWithLifecycle()
     val uriHandler = LocalUriHandler.current
     val alumni = data.members.filter { it.statusEnum == MemberStatus.ALUMNI }
     ScrollPage {
-        SectionHeader(title = "Alumni (${alumni.size})", codeTag = "//alumni")
-        if (alumni.isEmpty()) Muted("No alumni yet. Admins can move members here with Team handover, or by editing a member's status.")
+        SheetHeading("Alumni", note = "${alumni.size}")
+        if (alumni.isEmpty()) SheetText("No alumni yet. Admins can move members here with Team handover, or by editing a member's status.")
         alumni.forEach { person ->
-            ToolCard {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    MemberAvatar(person.displayName, person.photoUrl, size = 40.dp)
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(person.displayName, style = MaterialTheme.typography.titleSmall)
-                        Muted(listOf(person.alumniNote, person.yearBranch, person.domainEnum.label).filter { it.isNotBlank() }.joinToString(" · "))
-                    }
-                    if (person.linkedinUrl.isNotBlank()) {
-                        TextButton(onClick = {
-                            val url = if (person.linkedinUrl.startsWith("http")) person.linkedinUrl else "https://${person.linkedinUrl}"
-                            runCatching { uriHandler.openUri(url) }
-                        }) { Text("LinkedIn") }
-                    }
+            RoomRow(
+                person.displayName,
+                detail = listOf(person.alumniNote, person.yearBranch, person.domainEnum.label).filter { it.isNotBlank() }.joinToString(", "),
+                detailLines = 2,
+                leading = { PersonTag(person.displayName, person.photoUrl) }
+            ) {
+                if (person.linkedinUrl.isNotBlank()) {
+                    TextButton(onClick = { runCatching { uriHandler.openUri(webLink(person.linkedinUrl)) } }) { Text("LinkedIn") }
                 }
             }
+            RoomDivider()
         }
-        SectionHeader(title = "Past core teams", codeTag = "//history")
-        Loaded(teams, "Teams are saved here at each yearly handover.") { records ->
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SheetHeading("Past core teams")
+        Loaded(teams, "No past teams yet", "Teams are saved here at each yearly handover.") { records ->
+            Column {
                 records.forEach { record ->
-                    ToolCard {
-                        Text(record.label, style = MaterialTheme.typography.titleMedium)
-                        record.team.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
-                    }
+                    RoomRow(record.label, below = { Text(record.team.joinToString("\n"), style = MaterialTheme.typography.bodyMedium) })
+                    RoomDivider()
                 }
             }
         }
     }
 }
 
-// ---------------------------------------------------------------------------
-// Admin pages
-// ---------------------------------------------------------------------------
+/** The one thing you can start from a page, above its list. */
+@Composable
+private fun PageAction(text: String, enabled: Boolean = true, onClick: () -> Unit) {
+    RoomButton(text, Modifier.fillMaxWidth().padding(16.dp), enabled, onClick)
+}
+
 @Composable
 private fun InvitesPage(data: ChapterData, onAddMember: () -> Unit) {
     val context = LocalContext.current
     val waiting = data.members.filter { isRosterOnlyId(it.id) }
     ScrollPage {
-        Muted(
+        SheetText(
             "Add someone with their email and role, then send the invite. When they sign in with that email, " +
                 "approve them in Admin and their role is already set."
         )
-        Button(onClick = onAddMember) { Text("Add person") }
-        SectionHeader(title = "Not signed in yet (${waiting.size})", codeTag = "//invites")
-        if (waiting.isEmpty()) Muted("Everyone on the roster has signed in.")
+        PageAction("Add person", onClick = onAddMember)
+        RoomDivider()
+        SheetHeading("Not signed in yet", note = "${waiting.size}")
+        if (waiting.isEmpty()) SheetText("Everyone on the roster has signed in.")
         waiting.forEach { person ->
             val email = data.contacts[person.id]?.email.orEmpty()
-            ToolCard {
-                Text(person.displayName, style = MaterialTheme.typography.titleSmall)
-                Muted("${person.chapterRole} · ${email.ifBlank { "no email yet: edit them in Admin" }}")
-                if (email.isNotBlank()) {
-                    OutlinedButton(onClick = {
-                        openIntent(
-                            context,
-                            Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:${Uri.encode(email)}"))
-                                .putExtra(Intent.EXTRA_SUBJECT, "Your invite to the Geek Room BVIMR app")
-                                .putExtra(
-                                    Intent.EXTRA_TEXT,
-                                    "Hi ${person.displayName},\n\nYou have been added to Geek Room BVIMR as ${person.chapterRole}. " +
-                                        "Install our app, sign in with Google using $email, and tap Request to join.\n"
-                                ),
-                            "No email app found on this phone."
-                        )
-                    }) { Text("Email invite") }
+            RoomRow(
+                person.displayName,
+                detail = "${person.chapterRole}\n${email.ifBlank { "No email yet. Edit them in Admin." }}",
+                detailLines = 3,
+                leading = { PersonTag(person.displayName, person.photoUrl) },
+                below = if (email.isBlank()) null else {
+                    {
+                        RoomQuietButton("Email invite") {
+                            openIntent(
+                                context,
+                                Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:${Uri.encode(email)}"))
+                                    .putExtra(Intent.EXTRA_SUBJECT, "Your invite to the Geek Room BVIMR app")
+                                    .putExtra(
+                                        Intent.EXTRA_TEXT,
+                                        "Hi ${person.displayName},\n\nYou have been added to Geek Room BVIMR as ${person.chapterRole}. " +
+                                            "Install our app, sign in with Google using $email, and tap Request to join.\n"
+                                    ),
+                                "No email app found on this phone."
+                            )
+                        }
+                    }
                 }
-            }
+            )
+            RoomDivider()
         }
     }
 }
@@ -572,34 +632,39 @@ private fun AdminsPage(data: ChapterData, vm: CommunityViewModel) {
     fun nameOf(admin: AdminRecord) = data.members.firstOrNull { it.id == admin.id }?.displayName ?: admin.email
 
     ScrollPage {
-        Muted("The founding admin ($BOOTSTRAPPED_ADMIN_EMAIL) is set in the security rules and is not listed here.")
-        Loaded(state, "No other admins.") { admins ->
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SheetText("The founding admin ($BOOTSTRAPPED_ADMIN_EMAIL) is set in the security rules and is not listed here.")
+        Loaded(state, "No other admins", "Search below to add one.") { admins ->
+            Column {
                 admins.forEach { admin ->
-                    ToolCard {
-                        Text(nameOf(admin), style = MaterialTheme.typography.titleSmall)
-                        Muted("${admin.label} · ${admin.email}")
-                        if (admin.id != data.currentUserId) {
-                            TextButton(onClick = { removing = admin }) { Text("Remove admin access") }
+                    RoomRow(
+                        nameOf(admin),
+                        detail = listOf(admin.label, admin.email).filter { it.isNotBlank() }.joinToString(", "),
+                        detailLines = 2,
+                        leading = { PersonTag(nameOf(admin)) },
+                        below = if (admin.id == data.currentUserId) null else {
+                            { RoomQuietButton("Remove admin access") { removing = admin } }
                         }
-                    }
+                    )
+                    RoomDivider()
                 }
             }
         }
         val adminIds = (state as? UiState.Success)?.data?.map { it.id }
         if (adminIds != null) {
-            SectionHeader(title = "Add an admin", codeTag = "//add")
-            Field("Search members", query) { query = it }
+            SheetHeading("Add an admin")
+            RoomSearch("Search members", query, Modifier.padding(horizontal = 16.dp)) { query = it }
             if (query.isNotBlank()) {
-                data.members
+                val matches = data.members
                     .filter { !isRosterOnlyId(it.id) && it.id !in adminIds && it.displayName.contains(query.trim(), ignoreCase = true) }
                     .take(8)
-                    .forEach { person ->
-                        ToolCard(onClick = { adding = person }) {
-                            Text(person.displayName, style = MaterialTheme.typography.titleSmall)
-                            Muted("${person.chapterRole} · tap to make admin")
-                        }
-                    }
+                if (matches.isEmpty()) SheetText("No member with that name can be added.")
+                matches.forEach { person ->
+                    RoomRow(
+                        person.displayName,
+                        detail = person.chapterRole,
+                        leading = { PersonTag(person.displayName, person.photoUrl) }
+                    ) { RoomQuietButton("Make admin") { adding = person } }
+                }
             }
         }
     }
@@ -639,19 +704,25 @@ private fun ExportPage(data: ChapterData, vm: CommunityViewModel) {
         }
     }
     ScrollPage {
-        Text("${people.size} active members, $meetingCount closed meetings", style = MaterialTheme.typography.titleMedium)
-        Muted(
+        RoomRow("Active members") { Text("${people.size}", style = MaterialTheme.typography.titleLarge) }
+        RoomDivider()
+        RoomRow("Closed meetings") { Text("$meetingCount", style = MaterialTheme.typography.titleLarge) }
+        RoomDivider()
+        SheetText(
             "Only closed meetings count. Members without a record are absent, except at meetings of another domain " +
                 "or from before they joined. Excused meetings do not affect the percentage."
         )
         val ready = !working && people.isNotEmpty() && meetingCount > 0
-        Button(enabled = ready, onClick = {
-            export("text/csv") { writeAttendanceCsv(context, people, data.meetings, data.attendance) }
-        }) { Text("Share for Excel (CSV)") }
-        OutlinedButton(enabled = ready, onClick = {
-            export("application/pdf") { writeAttendancePdf(context, people, data.meetings, data.attendance) }
-        }) { Text("Share as PDF") }
-        if (meetingCount == 0) Muted("Close at least one meeting first.")
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            RoomButton("Share for Excel (CSV)", Modifier.fillMaxWidth(), enabled = ready) {
+                export("text/csv") { writeAttendanceCsv(context, people, data.meetings, data.attendance) }
+            }
+            RoomQuietButton("Share as PDF", Modifier.fillMaxWidth(), enabled = ready) {
+                export("application/pdf") { writeAttendancePdf(context, people, data.meetings, data.attendance) }
+            }
+            if (working) Muted("Making the file")
+            if (meetingCount == 0) Muted("Close at least one meeting first.")
+        }
     }
 }
 
@@ -662,34 +733,31 @@ private fun HandoverPage(data: ChapterData, vm: CommunityViewModel, onDone: () -
     var choices by remember { mutableStateOf(emptyMap<String, HandoverChoice>()) }
     var confirming by remember { mutableStateOf(false) }
     ScrollPage {
-        Muted(
+        SheetText(
             "Saves the current core team to history, then changes each person as you choose. Anyone who leaves the core team " +
                 "also loses admin and domain lead access. Add the new team afterwards by editing members in Admin."
         )
-        Field("Outgoing team, e.g. 2026-27", label) { label = it.take(40) }
-        if (coreTeam.isEmpty()) Muted("There are no active core team members.")
+        RoomField("Outgoing team", label, Modifier.padding(horizontal = 16.dp), note = "For example 2026-27") { label = it.take(40) }
+        SheetHeading("Core team", note = "${coreTeam.size}")
+        if (coreTeam.isEmpty()) SheetText("There are no active core team members.")
         coreTeam.forEach { person ->
-            ToolCard {
-                Text(person.displayName, style = MaterialTheme.typography.titleSmall)
-                Muted(person.chapterRole)
-                if (person.id == data.currentUserId) {
-                    Muted("You stay. Another admin can move you later.")
-                } else {
-                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        HandoverChoice.entries.forEach { choice ->
-                            FilterChip(
-                                selected = (choices[person.id] ?: HandoverChoice.STAY) == choice,
-                                onClick = { choices = choices + (person.id to choice) },
-                                label = { Text(choice.label) }
-                            )
+            val isMe = person.id == data.currentUserId
+            RoomRow(
+                person.displayName,
+                detail = if (isMe) "You stay. Another admin can move you later." else person.chapterRole,
+                detailLines = 2,
+                leading = { PersonTag(person.displayName, person.photoUrl) },
+                below = if (isMe) null else {
+                    {
+                        RoomChoices(HandoverChoice.entries, choices[person.id] ?: HandoverChoice.STAY, { it.label }) {
+                            choices = choices + (person.id to it)
                         }
                     }
                 }
-            }
+            )
+            RoomDivider()
         }
-        Button(onClick = { confirming = true }, enabled = label.trim().length >= 2 && coreTeam.isNotEmpty()) {
-            Text("Review handover")
-        }
+        PageAction("Review handover", enabled = label.trim().length >= 2 && coreTeam.isNotEmpty()) { confirming = true }
     }
     if (confirming) {
         val leaving = coreTeam.filter { (choices[it.id] ?: HandoverChoice.STAY) != HandoverChoice.STAY }
@@ -708,14 +776,12 @@ private fun HandoverPage(data: ChapterData, vm: CommunityViewModel, onDone: () -
 private fun ActivityPage(vm: CommunityViewModel) {
     val state by vm.activity.collectAsStateWithLifecycle()
     ScrollPage {
-        Muted("The last 100 changes made by admins and domain leads.")
-        Loaded(state, "Nothing recorded yet.") { entries ->
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SheetText("The last 100 changes made by admins and domain leads.")
+        Loaded(state, "Nothing recorded yet", "Changes by admins and domain leads show up here.") { entries ->
+            Column {
                 entries.forEach { entry ->
-                    ToolCard {
-                        Text(entry.action, style = MaterialTheme.typography.bodyMedium)
-                        Muted("${entry.actorName}${entry.createdAt?.let { " · " + formatWhen(it) }.orEmpty()}")
-                    }
+                    RoomDivider()
+                    RoomRow(entry.action, detail = listOfNotNull(entry.actorName, entry.createdAt?.let(::formatWhen)).joinToString(", "), detailLines = 2)
                 }
             }
         }

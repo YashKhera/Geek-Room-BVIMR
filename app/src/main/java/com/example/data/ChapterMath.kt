@@ -34,6 +34,17 @@ fun attendanceStatusFor(member: MemberProfile, meeting: Meeting, record: Attenda
     return AttendanceStatus.ABSENT
 }
 
+data class Turnout(val came: Int, val expected: Int) {
+    val percent: Int get() = if (expected == 0) 0 else came * 100 / expected
+}
+
+/** Who came, out of the people expected there. Excused members do not count against a meeting. */
+fun turnoutOf(meeting: Meeting, members: List<MemberProfile>, records: List<AttendanceRecord>): Turnout {
+    val byMember = records.filter { it.meetingId == meeting.id }.associateBy { it.memberUid }
+    val statuses = members.mapNotNull { attendanceStatusFor(it, meeting, byMember[it.id]) }.filter { it != AttendanceStatus.EXCUSED }
+    return Turnout(statuses.count { it != AttendanceStatus.ABSENT }, statuses.size)
+}
+
 fun closedMeetings(meetings: List<Meeting>): List<Meeting> =
     meetings.filter { it.statusEnum == MeetingStatus.CLOSED }
         .sortedBy { it.startsAt ?: it.createdAt ?: Timestamp(0, 0) }

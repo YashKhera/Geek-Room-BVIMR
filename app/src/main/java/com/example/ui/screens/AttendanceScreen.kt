@@ -1,58 +1,36 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Analytics
-import androidx.compose.material.icons.rounded.CalendarMonth
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.HowToReg
-import androidx.compose.material.icons.rounded.LocationOn
-import androidx.compose.material.icons.rounded.QrCode2
-import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.AttendanceRecord
@@ -62,24 +40,46 @@ import com.example.data.MeetingStatus
 import com.example.data.MemberProfile
 import com.example.data.attendanceSummaries
 import com.example.data.domainLabel
-import com.example.ui.components.AttendanceBadge
-import com.example.ui.components.BrandedProgressBar
-import com.example.ui.components.EmptyStateCard
-import com.example.ui.components.MeetingStatusBadge
-import com.example.ui.components.MemberAvatar
-import com.example.ui.components.MonoTag
-import com.example.ui.components.SectionHeader
-import com.example.ui.theme.GeekOrange
-import com.example.ui.theme.GeekTeal
-import com.example.ui.theme.JetBrainsMonoFontFamily
-import com.example.ui.theme.TerminalGreen
+import com.example.data.turnoutOf
+import com.example.ui.room.Arrival
+import com.example.ui.room.ChapterArrival
+import com.example.ui.room.CodeText
+import com.example.ui.room.FieldLabel
+import com.example.ui.room.ListPadding
+import com.example.ui.room.PersonTag
+import com.example.ui.room.ReadyBar
+import com.example.ui.room.RoomArt
+import com.example.ui.room.RoomBottomSheet
+import com.example.ui.room.RoomDivider
+import com.example.ui.room.RoomFab
+import com.example.ui.room.RoomNote
+import com.example.ui.room.RoomPage
+import com.example.ui.room.RoomRow
+import com.example.ui.room.RoomSearch
+import com.example.ui.room.RoomSwitcher
+import com.example.ui.room.SheetHeading
+import com.example.ui.room.SheetText
+import com.example.ui.room.StatusTag
+import com.example.ui.room.bandButtonColors
+import com.example.ui.theme.LocalRoomColors
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** Lists longer than this get a search field. */
+internal const val SEARCH_FROM = 10
+
+private val AttendanceTabs = listOf("Sessions", "My Log", "Analytics")
+
+private fun came(records: List<AttendanceRecord>, meetingId: String) = records.count {
+    it.meetingId == meetingId && (it.statusEnum == AttendanceStatus.PRESENT || it.statusEnum == AttendanceStatus.LATE)
+}
+
+private fun whenAndWhere(meeting: Meeting) = listOf(meeting.meetingDateLabel, meeting.venue).filter { it.isNotBlank() }.joinToString(", ")
+
 @Composable
 fun AttendanceScreen(
     currentUserId: String,
     isAdmin: Boolean,
     leadDomain: String,
+    arrived: ChapterArrival,
     meetings: List<Meeting>,
     attendance: List<AttendanceRecord>,
     members: List<MemberProfile>,
@@ -92,236 +92,50 @@ fun AttendanceScreen(
 ) {
     fun canManage(meeting: Meeting) = isAdmin || (leadDomain.isNotBlank() && meeting.domain == leadDomain)
     val canCreate = isAdmin || leadDomain.isNotBlank()
-    var selectedTab by remember { mutableIntStateOf(0) }
-    var activeMeetingSheet by remember { mutableStateOf<Meeting?>(null) }
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    var openMeeting by remember { mutableStateOf<Meeting?>(null) }
 
-    val tabs = listOf("Sessions", "My Log", "Analytics")
-
-    Scaffold(
-        containerColor = Color.Transparent,
-        floatingActionButton = {
-            if (canCreate) {
-                FloatingActionButton(
-                    onClick = onCreateMeeting,
-                    containerColor = GeekTeal,
-                    contentColor = Color(0xFF041D21),
-                    modifier = Modifier.testTag("create_meeting_fab")
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = "Schedule meeting")
-                }
-            }
-        }
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Column {
-                Text(
-                    text = "Attendance Hub",
-                    style = MaterialTheme.typography.headlineLarge,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                Text(
-                    text = "Track meeting roll calls, live check-in codes & participation rates.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                tabs.forEachIndexed { idx, label ->
-                    SegmentedButton(
-                        selected = selectedTab == idx,
-                        onClick = { selectedTab = idx },
-                        shape = SegmentedButtonDefaults.itemShape(index = idx, count = tabs.size),
-                        modifier = Modifier.testTag("attendance_tab_${label.lowercase().replace(" ", "_")}")
-                    ) {
-                        Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
-
-            AnimatedContent(targetState = selectedTab, label = "attendance_tab_content") { tab ->
-                when (tab) {
-                    0 -> SessionsTab(
-                        currentUserId = currentUserId,
-                        canCreate = canCreate,
-                        canManage = ::canManage,
-                        meetings = meetings,
-                        attendance = attendance,
-                        meetingCodes = meetingCodes,
-                        onOpenCheckIn = onOpenCheckIn,
-                        onOpenMeetingDetail = { activeMeetingSheet = it },
-                        onCreateMeeting = onCreateMeeting
-                    )
-
-                    1 -> MyAttendanceLogTab(
-                        currentUserId = currentUserId,
-                        attendance = attendance
-                    )
-
-                    else -> AttendanceAnalyticsTab(
-                        meetings = meetings,
-                        attendance = attendance,
-                        members = members
-                    )
-                }
+    RoomPage(
+        title = "Attendance",
+        controls = {
+            RoomSwitcher(
+                AttendanceTabs, AttendanceTabs[selectedTab], { it },
+                modifier = Modifier.padding(horizontal = 16.dp),
+                tag = { Modifier.testTag("attendance_tab_${it.lowercase().replace(" ", "_")}") }
+            ) { selectedTab = AttendanceTabs.indexOf(it) }
+        },
+        controlsBeside = true,
+        fab = if (canCreate && selectedTab == 0) {
+            { RoomFab("New meeting", Modifier.testTag("create_meeting_fab"), onCreateMeeting) }
+        } else null
+    ) {
+        AnimatedContent(targetState = selectedTab, label = "attendance_tab_content") { tab ->
+            when {
+                tab == 0 -> if (!arrived.meetings.complete) WaitingNote(arrived.meetings) else SessionsTab(
+                    currentUserId, canCreate, ::canManage, meetings, attendance, arrived.attendance, meetingCodes, onOpenCheckIn
+                ) { openMeeting = it }
+                !(if (tab == 1) arrived.attendance else arrived.turnout).complete ->
+                    WaitingNote(if (tab == 1) arrived.attendance else arrived.turnout)
+                tab == 1 -> MyLogTab(attendance.filter { it.memberUid == currentUserId })
+                else -> AnalyticsTab(meetings, attendance, members)
             }
         }
     }
 
-    activeMeetingSheet?.let { selected ->
-        val freshMeeting = meetings.firstOrNull { it.id == selected.id } ?: selected
-        val managing = canManage(freshMeeting)
-        val meetingRecords = attendance.filter { it.meetingId == freshMeeting.id }
-            .associateBy { it.memberUid }
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-
-        ModalBottomSheet(
-            onDismissRequest = { activeMeetingSheet = null },
-            sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-        ) {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                contentPadding = PaddingValues(bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            MeetingStatusBadge(freshMeeting.statusEnum)
-                            if (managing) MonoTag("CODE: ${meetingCodes[freshMeeting.id] ?: "…"}", accent = GeekOrange)
-                        }
-                        Text(freshMeeting.title, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
-                        if (freshMeeting.agenda.isNotBlank()) {
-                            Text(freshMeeting.agenda, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Text(
-                            "${freshMeeting.meetingDateLabel} · ${freshMeeting.venue}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                item { meetingTools(freshMeeting, managing) }
-
-                if (managing) {
-                    item {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("Session State", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                MeetingStatus.entries.forEach { st ->
-                                    FilterChip(
-                                        selected = freshMeeting.statusEnum == st,
-                                        onClick = { onUpdateMeetingStatus(freshMeeting.id, st) },
-                                        label = { Text(st.label) }
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                item {
-                    val presentCount = meetingRecords.values.count {
-                        it.statusEnum == AttendanceStatus.PRESENT || it.statusEnum == AttendanceStatus.LATE
-                    }
-                    SectionHeader(
-                        title = "Roll Call ($presentCount present)",
-                        codeTag = "//logs"
-                    )
-                }
-
-                if (managing && members.isNotEmpty()) {
-                    items(members, key = { it.id }) { member ->
-                        val rec = meetingRecords[member.id]
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainer,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    MemberAvatar(member.displayName, member.photoUrl, size = 36.dp)
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(member.displayName, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-                                        Text(member.chapterRole, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                    if (rec != null) AttendanceBadge(rec.statusEnum)
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    listOf(
-                                        AttendanceStatus.PRESENT to "P",
-                                        AttendanceStatus.LATE to "L",
-                                        AttendanceStatus.EXCUSED to "E",
-                                        AttendanceStatus.ABSENT to "A"
-                                    ).forEach { (st, code) ->
-                                        FilterChip(
-                                            selected = rec?.statusEnum == st,
-                                            onClick = { onMarkAttendance(freshMeeting, member, st) },
-                                            label = { Text(code) },
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    val recordsList = meetingRecords.values.toList()
-                    if (recordsList.isEmpty()) {
-                        item {
-                            EmptyStateCard(
-                                icon = Icons.Rounded.HowToReg,
-                                title = "No check-ins yet",
-                                message = "Use the session check-in code once the meeting goes live."
-                            )
-                        }
-                    } else {
-                        items(recordsList, key = { it.id }) { rec ->
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainer,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    MemberAvatar(rec.memberName, size = 36.dp)
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(rec.memberName, style = MaterialTheme.typography.titleSmall)
-                                        Text(rec.methodEnum.label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                    AttendanceBadge(rec.statusEnum)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+    openMeeting?.let { selected ->
+        val meeting = meetings.firstOrNull { it.id == selected.id } ?: selected
+        RoomBottomSheet(onDismiss = { openMeeting = null }) {
+            MeetingDetail(
+                meeting = meeting,
+                managing = canManage(meeting),
+                code = meetingCodes[meeting.id],
+                records = attendance.filter { it.meetingId == meeting.id }.associateBy { it.memberUid },
+                members = members,
+                arrived = arrived.attendance + arrived.members,
+                onUpdateStatus = { onUpdateMeetingStatus(meeting.id, it) },
+                onMark = { member, status -> onMarkAttendance(meeting, member, status) },
+                tools = { meetingTools(meeting, canManage(meeting)) }
+            )
         }
     }
 }
@@ -333,229 +147,222 @@ private fun SessionsTab(
     canManage: (Meeting) -> Boolean,
     meetings: List<Meeting>,
     attendance: List<AttendanceRecord>,
+    attendanceArrived: Arrival,
     meetingCodes: Map<String, String>,
-    onOpenCheckIn: (Meeting) -> Unit,
-    onOpenMeetingDetail: (Meeting) -> Unit,
-    onCreateMeeting: () -> Unit
+    onCheckIn: (Meeting) -> Unit,
+    onOpen: (Meeting) -> Unit
 ) {
     if (meetings.isEmpty()) {
-        EmptyStateCard(
-            icon = Icons.Rounded.CalendarMonth,
-            title = "No meetings scheduled",
-            message = if (canCreate) "Tap + to schedule your first Geek Room BVIMR meeting with a check-in code."
-            else "Chapter meetings and live attendance sessions will appear here.",
-            actionLabel = if (canCreate) "Schedule Meeting" else null,
-            onAction = if (canCreate) onCreateMeeting else null
+        RoomNote(
+            "No meetings yet",
+            if (canCreate) "Plan the first one. Members check in with its code or QR." else "Meetings show up here as soon as they are planned.",
+            RoomArt.HOOKS
         )
         return
     }
-
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 84.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        items(meetings, key = { it.id }) { mtg ->
-            val count = attendance.count {
-                it.meetingId == mtg.id &&
-                    (it.statusEnum == AttendanceStatus.PRESENT || it.statusEnum == AttendanceStatus.LATE)
-            }
-            val checkedIn = attendance.any { it.meetingId == mtg.id && it.memberUid == currentUserId }
-
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                border = BorderStroke(
-                    1.dp,
-                    if (mtg.statusEnum == MeetingStatus.LIVE) GeekTeal.copy(alpha = 0.65f)
-                    else MaterialTheme.colorScheme.outlineVariant
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .clickable { onOpenMeetingDetail(mtg) }
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        MeetingStatusBadge(mtg.statusEnum)
-                        MonoTag("$count checked in", accent = TerminalGreen)
-                    }
-                    if (mtg.domain.isNotBlank()) MonoTag(domainLabel(mtg.domain))
-                    Text(mtg.title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
-                    if (mtg.agenda.isNotBlank()) {
-                        Text(
-                            mtg.agenda,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Icon(Icons.Rounded.Schedule, contentDescription = "Time", tint = GeekTeal, modifier = Modifier.size(15.dp))
-                            Text(mtg.meetingDateLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Icon(Icons.Rounded.LocationOn, contentDescription = "Venue", tint = GeekOrange, modifier = Modifier.size(15.dp))
-                            Text(mtg.venue, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-
-                    if (canManage(mtg)) {
-                        MonoTag("SESSION CODE: ${meetingCodes[mtg.id] ?: "…"}", accent = GeekOrange)
-                    }
-
-                    if (mtg.statusEnum == MeetingStatus.LIVE && !checkedIn) {
-                        Button(
-                            onClick = { onOpenCheckIn(mtg) },
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = GeekTeal, contentColor = Color(0xFF041D21)),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("session_checkin_${mtg.id}")
-                        ) {
-                            Icon(Icons.Rounded.QrCode2, contentDescription = "Check in", modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Check In Now", fontWeight = FontWeight.Bold)
-                        }
-                    } else if (checkedIn) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Icon(Icons.Rounded.CheckCircle, contentDescription = "Checked in", tint = TerminalGreen, modifier = Modifier.size(18.dp))
-                            Text("You're marked for this session", style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFontFamily), color = TerminalGreen)
-                        }
+    val mine = remember(attendance, currentUserId) { attendance.filter { it.memberUid == currentUserId }.associateBy { it.meetingId } }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = ListPadding) {
+        if (attendanceArrived.error != null) item { FailedNote(attendanceArrived.error, "Attendance did not load") }
+        items(meetings, key = { it.id }) { meeting ->
+            val record = mine[meeting.id]
+            val code: (@Composable () -> Unit)? = if (!canManage(meeting) || meeting.statusEnum == MeetingStatus.CLOSED) null else {
+                {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Muted("Check-in code")
+                        CodeText(meetingCodes[meeting.id])
                     }
                 }
+            }
+            if (meeting.statusEnum == MeetingStatus.LIVE) {
+                LiveSession(meeting, came(attendance, meeting.id), attendanceArrived, record, meetingCodes[meeting.id].takeIf { canManage(meeting) }, onCheckIn, onOpen)
+            } else {
+                RoomRow(
+                    title = meeting.title,
+                    detail = listOfNotNull(
+                        whenAndWhere(meeting),
+                        domainLabel(meeting.domain).takeIf { meeting.domain.isNotBlank() },
+                        meeting.agenda.takeIf { it.isNotBlank() }
+                    ).joinToString("\n"),
+                    detailLines = 4,
+                    onClick = { onOpen(meeting) },
+                    below = code
+                ) {
+                    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        StatusTag(meeting.statusEnum)
+                        if (meeting.statusEnum == MeetingStatus.CLOSED && attendanceArrived.complete) Muted("${came(attendance, meeting.id)} came")
+                        if (record != null) Muted("You: ${record.statusEnum.label.lowercase()}")
+                    }
+                }
+                RoomDivider()
             }
         }
     }
 }
 
+/** The meeting happening now keeps the band it has on Home. */
 @Composable
-private fun MyAttendanceLogTab(
-    currentUserId: String,
-    attendance: List<AttendanceRecord>
+private fun LiveSession(
+    meeting: Meeting,
+    cameCount: Int,
+    attendanceArrived: Arrival,
+    record: AttendanceRecord?,
+    code: String?,
+    onCheckIn: (Meeting) -> Unit,
+    onOpen: (Meeting) -> Unit
 ) {
-    val myLogs = remember(attendance, currentUserId) {
-        attendance.filter { it.memberUid == currentUserId }
-    }
-    if (myLogs.isEmpty()) {
-        EmptyStateCard(
-            icon = Icons.Rounded.HowToReg,
-            title = "No attendance history yet",
-            message = "Check in during a live Geek Room BVIMR meeting to start building your participation streak."
-        )
-        return
-    }
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 84.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+    val colors = LocalRoomColors.current
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(colors.band)
+            .clickable(onClickLabel = "Open meeting") { onOpen(meeting) }
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        items(myLogs, key = { it.id }) { log ->
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(log.meetingTitle, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                        Text(
-                            "${log.methodEnum.label} · ${log.domainEnum.label}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    AttendanceBadge(log.statusEnum)
-                }
-            }
+        Text(
+            listOf("Live now", meeting.venue, domainLabel(meeting.domain).takeIf { meeting.domain.isNotBlank() }.orEmpty())
+                .filter { it.isNotBlank() }.joinToString(", "),
+            style = MaterialTheme.typography.bodyMedium, color = colors.onBand
+        )
+        Text(meeting.title, style = MaterialTheme.typography.headlineMedium, color = colors.onBand)
+        if (meeting.agenda.isNotBlank()) {
+            Text(meeting.agenda, style = MaterialTheme.typography.bodyMedium, color = colors.onBand, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        val facts = listOfNotNull("$cameCount checked in".takeIf { attendanceArrived.complete }, code?.let { "Code: $it" })
+        if (facts.isNotEmpty()) Text(facts.joinToString(". "), style = MaterialTheme.typography.titleSmall, color = colors.onBand)
+        if (record == null) {
+            Button(
+                onClick = { onCheckIn(meeting) },
+                // Whether this person is already in is not known until attendance arrives.
+                enabled = !attendanceArrived.loading,
+                shape = MaterialTheme.shapes.small,
+                colors = bandButtonColors(),
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 52.dp).testTag("session_checkin_${meeting.id}")
+            ) { Text(if (attendanceArrived.loading) "Loading" else "Check in", style = MaterialTheme.typography.labelLarge) }
+        } else {
+            Text("You are marked ${record.statusEnum.label.lowercase()}", style = MaterialTheme.typography.labelLarge, color = colors.onBand)
         }
     }
 }
 
 @Composable
-private fun AttendanceAnalyticsTab(
-    meetings: List<Meeting>,
-    attendance: List<AttendanceRecord>,
-    members: List<MemberProfile>
-) {
-    if (meetings.isEmpty() && members.isEmpty()) {
-        EmptyStateCard(
-            icon = Icons.Rounded.Analytics,
-            title = "Not enough data yet",
-            message = "Once meetings and check-ins are logged, live attendance participation bars will render here."
-        )
+private fun MyLogTab(records: List<AttendanceRecord>) {
+    if (records.isEmpty()) {
+        RoomNote("Nothing in your log yet", "Check in at a live meeting and it is recorded here.", RoomArt.HOOKS)
         return
     }
-
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 84.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        item { SectionHeader(title = "By Meeting", codeTag = "//turnout") }
-        items(meetings, key = { it.id }) { mtg ->
-            val present = attendance.count {
-                it.meetingId == mtg.id &&
-                    (it.statusEnum == AttendanceStatus.PRESENT || it.statusEnum == AttendanceStatus.LATE)
-            }
-            val denom = members.size.coerceAtLeast(1)
-            val pct = ((present * 100f) / denom).toInt().coerceIn(0, 100)
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-            ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(mtg.title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("$present / ${members.size} ($pct%)", style = MaterialTheme.typography.labelMedium, color = GeekTeal)
-                    }
-                    BrandedProgressBar(progress = pct / 100f)
-                }
-            }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = ListPadding) {
+        items(records, key = { it.id }) { record ->
+            RoomRow(record.meetingTitle, detail = "${record.methodEnum.label}, ${record.domainEnum.label}") { StatusTag(record.statusEnum) }
+            RoomDivider()
         }
+    }
+}
 
-        item {
-            Spacer(Modifier.height(4.dp))
-            SectionHeader(title = "Top Active Members", codeTag = "//streak")
-        }
+@Composable
+private fun AnalyticsTab(meetings: List<Meeting>, attendance: List<AttendanceRecord>, members: List<MemberProfile>) {
+    val held = remember(members, meetings, attendance) {
+        meetings.filter { it.statusEnum != MeetingStatus.SCHEDULED }.map { it to turnoutOf(it, members, attendance) }
+    }
+    if (held.isEmpty()) {
+        RoomNote("Not enough data yet", "Turnout shows up here after the first meeting.", RoomArt.HOOKS)
+        return
+    }
+    val ranked = remember(members, meetings, attendance) {
         val summaries = attendanceSummaries(members, meetings, attendance)
-        val ranked = members.map { it to summaries.getValue(it.id) }
-            .sortedByDescending { it.second.attended }.take(12)
+        members.map { it to summaries.getValue(it.id) }.sortedByDescending { it.second.attended }.take(12)
+    }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = ListPadding) {
+        item { SheetHeading("Turnout by meeting") }
+        items(held, key = { it.first.id }) { (meeting, turnout) ->
+            RoomRow(
+                meeting.title,
+                detail = "${turnout.came} of ${turnout.expected} expected",
+                below = { ReadyBar(turnout.percent) }
+            ) { Text("${turnout.percent}%", style = MaterialTheme.typography.titleLarge) }
+        }
+        item {
+            RoomDivider()
+            SheetHeading("Most regular members")
+        }
+        items(ranked, key = { "rank_${it.first.id}" }) { (member, summary) ->
+            RoomRow(
+                member.displayName,
+                detail = "${member.chapterRole}, ${summary.attended} of ${summary.attended + summary.absent} meetings",
+                detailLines = 2,
+                leading = { PersonTag(member.displayName, member.photoUrl) },
+                below = { ReadyBar(summary.percent ?: 0) }
+            ) { Text(summary.percent?.let { "$it%" } ?: "None yet", style = MaterialTheme.typography.titleLarge) }
+        }
+    }
+}
 
-        items(ranked, key = { it.first.id }) { (member, summary) ->
-            val pct = summary.percent ?: 0
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-            ) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        MemberAvatar(member.displayName, member.photoUrl, size = 32.dp)
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(member.displayName, style = MaterialTheme.typography.titleSmall)
-                            Text(member.chapterRole, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Text("${summary.attended}/${summary.attended + summary.absent}", style = MaterialTheme.typography.labelMedium, color = GeekOrange)
+@Composable
+internal fun MeetingDetail(
+    meeting: Meeting,
+    managing: Boolean,
+    code: String?,
+    records: Map<String, AttendanceRecord>,
+    members: List<MemberProfile>,
+    arrived: Arrival,
+    onUpdateStatus: (MeetingStatus) -> Unit,
+    onMark: (MemberProfile, AttendanceStatus) -> Unit,
+    tools: @Composable () -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+    val shown = members.filter { it.displayName.contains(query.trim(), ignoreCase = true) }
+    LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(bottom = 24.dp)) {
+        item {
+            Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                StatusTag(meeting.statusEnum)
+                Text(meeting.title, style = MaterialTheme.typography.headlineLarge, modifier = Modifier.semantics { heading() })
+                Muted(whenAndWhere(meeting))
+                if (meeting.agenda.isNotBlank()) Text(meeting.agenda, style = MaterialTheme.typography.bodyLarge)
+                if (managing) {
+                    FieldLabel("Meeting is", Modifier.padding(top = 6.dp))
+                    RoomSwitcher(MeetingStatus.entries, meeting.statusEnum, { it.label }, role = Role.RadioButton, onSelect = onUpdateStatus)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Muted("Check-in code")
+                        CodeText(code)
                     }
-                    BrandedProgressBar(progress = pct / 100f, height = 6.dp)
                 }
+            }
+        }
+        item { Box(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) { tools() } }
+        item {
+            val present = records.values.count { it.statusEnum == AttendanceStatus.PRESENT || it.statusEnum == AttendanceStatus.LATE }
+            RoomDivider()
+            SheetHeading("Roll call", note = "$present here".takeIf { arrived.complete })
+        }
+        if (!arrived.complete) {
+            item { WaitingNote(arrived) }
+        } else if (managing && members.isNotEmpty()) {
+            if (members.size > SEARCH_FROM) item {
+                RoomSearch("Search by name", query, Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { query = it }
+            }
+            if (shown.isEmpty()) item { SheetText("Nobody has that name.") }
+            items(shown, key = { it.id }) { member ->
+                RoomRow(
+                    member.displayName,
+                    detail = member.chapterRole,
+                    leading = { PersonTag(member.displayName, member.photoUrl) },
+                    below = {
+                        RoomSwitcher(
+                            AttendanceStatus.entries, records[member.id]?.statusEnum, { it.label },
+                            role = Role.RadioButton, textStyle = MaterialTheme.typography.labelMedium
+                        ) { onMark(member, it) }
+                    }
+                )
+                RoomDivider()
+            }
+        } else if (records.isEmpty()) {
+            item { SheetText("Nobody has checked in yet. When the meeting is live, use its code or QR.") }
+        } else {
+            items(records.values.toList(), key = { it.id }) { record ->
+                RoomRow(record.memberName, detail = record.methodEnum.label, leading = { PersonTag(record.memberName) }) {
+                    StatusTag(record.statusEnum)
+                }
+                RoomDivider()
             }
         }
     }
