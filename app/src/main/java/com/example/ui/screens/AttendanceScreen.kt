@@ -80,6 +80,7 @@ fun AttendanceScreen(
     meetings: List<Meeting>,
     attendance: List<AttendanceRecord>,
     members: List<MemberProfile>,
+    meetingCodes: Map<String, String>,
     onOpenCheckIn: (Meeting) -> Unit,
     onCreateMeeting: () -> Unit,
     onUpdateMeetingStatus: (String, MeetingStatus) -> Unit,
@@ -145,6 +146,7 @@ fun AttendanceScreen(
                         isAdmin = isAdmin,
                         meetings = meetings,
                         attendance = attendance,
+                        meetingCodes = meetingCodes,
                         onOpenCheckIn = onOpenCheckIn,
                         onOpenMeetingDetail = { activeMeetingSheet = it },
                         onCreateMeeting = onCreateMeeting
@@ -191,7 +193,7 @@ fun AttendanceScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             MeetingStatusBadge(freshMeeting.statusEnum)
-                            MonoTag("CODE: ${freshMeeting.checkInCode}", accent = GeekOrange)
+                            if (isAdmin) MonoTag("CODE: ${meetingCodes[freshMeeting.id] ?: "…"}", accent = GeekOrange)
                         }
                         Text(freshMeeting.title, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
                         if (freshMeeting.agenda.isNotBlank()) {
@@ -320,6 +322,7 @@ private fun SessionsTab(
     isAdmin: Boolean,
     meetings: List<Meeting>,
     attendance: List<AttendanceRecord>,
+    meetingCodes: Map<String, String>,
     onOpenCheckIn: (Meeting) -> Unit,
     onOpenMeetingDetail: (Meeting) -> Unit,
     onCreateMeeting: () -> Unit
@@ -395,7 +398,7 @@ private fun SessionsTab(
                     }
 
                     if (isAdmin) {
-                        MonoTag("SESSION CODE: ${mtg.checkInCode}", accent = GeekOrange)
+                        MonoTag("SESSION CODE: ${meetingCodes[mtg.id] ?: "…"}", accent = GeekOrange)
                     }
 
                     if (mtg.statusEnum == MeetingStatus.LIVE && !checkedIn) {

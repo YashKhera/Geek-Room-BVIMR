@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.FolderSpecial
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -36,7 +37,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,6 +59,8 @@ import com.example.data.EventAssignment
 import com.example.data.Meeting
 import com.example.data.MeetingStatus
 import com.example.data.MemberProfile
+import com.example.data.MemberReview
+import com.example.data.isRosterOnlyId
 import com.example.ui.components.BrandedProgressBar
 import com.example.ui.components.ContributionBadge
 import com.example.ui.components.MeetingStatusBadge
@@ -73,10 +81,15 @@ fun AdminScreen(
     events: List<ChapterEvent>,
     assignments: List<EventAssignment>,
     resources: List<ChapterResource>,
+    currentUserId: String,
+    meetingCodes: Map<String, String>,
+    memberReview: MemberReview,
+    onApproveMember: (String, String?) -> Unit,
+    onLinkRosterEntry: (String, String) -> Unit,
     onSeedStarterData: () -> Unit,
     onAddMember: () -> Unit,
     onEditMember: (MemberProfile) -> Unit,
-    onDeleteMember: (String) -> Unit,
+    onRemoveMember: (String) -> Unit,
     onAddMeeting: () -> Unit,
     onEditMeeting: (Meeting) -> Unit,
     onToggleMeetingLive: (Meeting) -> Unit,
@@ -114,6 +127,27 @@ fun AdminScreen(
             }
         }
         return
+    }
+
+    var removing by remember { mutableStateOf<MemberProfile?>(null) }
+    removing?.let { member ->
+        AlertDialog(
+            onDismissRequest = { removing = null },
+            title = { Text("Remove ${member.displayName}?") },
+            text = {
+                Text(
+                    if (isRosterOnlyId(member.id)) "This deletes the roster entry and its contact details."
+                    else "They lose access to the app, and their profile and contact details are erased. " +
+                        "You can let them back in later from Removed Members."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { onRemoveMember(member.id); removing = null }) {
+                    Text("Remove", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { removing = null }) { Text("Cancel") } }
+        )
     }
 
     val avgEventProgress = if (events.isNotEmpty()) {
@@ -175,6 +209,37 @@ fun AdminScreen(
             }
         }
 
+        if (memberReview.joinRequests.isNotEmpty()) {
+            item { SectionHeader(title = "Join Requests (${memberReview.joinRequests.size})", codeTag = "//pending") }
+            items(memberReview.joinRequests, key = { "adm_j_${it.member.id}" }) { request ->
+                val match = request.rosterMatch
+                ReviewCard(
+                    title = request.member.displayName,
+                    email = request.email,
+                    detail = match?.let {
+                        "Matches roster entry: ${it.displayName}, ${it.chapterRole}. Approving links the two."
+                    },
+                    confirmLabel = if (match != null) "Approve & link" else "Approve",
+                    onConfirm = { onApproveMember(request.member.id, match?.id) },
+                    dismissLabel = "Decline",
+                    onDismiss = { onRemoveMember(request.member.id) }
+                )
+            }
+        }
+        if (memberReview.duplicates.isNotEmpty()) {
+            item { SectionHeader(title = "Possible Duplicates (${memberReview.duplicates.size})", codeTag = "//link") }
+            items(memberReview.duplicates, key = { "adm_d_${it.member.id}" }) { duplicate ->
+                ReviewCard(
+                    title = duplicate.member.displayName,
+                    email = duplicate.email,
+                    detail = "Same email as roster entry: ${duplicate.rosterEntry.displayName}, " +
+                        "${duplicate.rosterEntry.chapterRole}. Check it is the same person before linking.",
+                    confirmLabel = "Link profiles",
+                    onConfirm = { onLinkRosterEntry(duplicate.rosterEntry.id, duplicate.member.id) }
+                )
+            }
+        }
+
         // Quick Action Grid
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -209,7 +274,7 @@ fun AdminScreen(
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                         MeetingStatusBadge(mtg.statusEnum)
-                        MonoTag("CODE: ${mtg.checkInCode}", accent = GeekOrange)
+                        MonoTag("CODE: ${meetingCodes[mtg.id] ?: "…"}", accent = GeekOrange)
                     }
                     Text(mtg.title, style = MaterialTheme.typography.titleSmall)
                     Text("${mtg.meetingDateLabel} · ${mtg.venue}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -299,8 +364,21 @@ fun AdminScreen(
                         Text("${member.chapterRole} · ${member.domainEnum.label}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     IconButton(onClick = { onEditMember(member) }) { Icon(Icons.Rounded.Edit, contentDescription = "Edit member") }
-                    IconButton(onClick = { onDeleteMember(member.id) }) { Icon(Icons.Rounded.Delete, contentDescription = "Delete member", tint = MaterialTheme.colorScheme.error) }
+                    if (member.id != currentUserId) {
+                        IconButton(onClick = { removing = member }) { Icon(Icons.Rounded.Delete, contentDescription = "Remove member", tint = MaterialTheme.colorScheme.error) }
+                    }
                 }
+            }
+        }
+
+        if (memberReview.removed.isNotEmpty()) {
+            item { SectionHeader(title = "Removed Members (${memberReview.removed.size})", codeTag = "//removed") }
+            items(memberReview.removed, key = { "adm_x_${it.id}" }) { member ->
+                ReviewCard(
+                    title = member.displayName,
+                    confirmLabel = "Let back in",
+                    onConfirm = { onApproveMember(member.id, null) }
+                )
             }
         }
 
@@ -362,5 +440,37 @@ private fun AdminQuickTile(
         Icon(icon, contentDescription = label, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(6.dp))
         Text("+ $label", maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+private fun ReviewCard(
+    title: String,
+    confirmLabel: String,
+    onConfirm: () -> Unit,
+    email: String = "",
+    detail: String? = null,
+    dismissLabel: String? = null,
+    onDismiss: () -> Unit = {}
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            if (email.isNotBlank()) {
+                Text(email, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (detail != null) Text(detail, style = MaterialTheme.typography.bodySmall, color = GeekTeal)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = onConfirm,
+                    colors = ButtonDefaults.buttonColors(containerColor = GeekTeal, contentColor = Color(0xFF041D21))
+                ) { Text(confirmLabel) }
+                if (dismissLabel != null) TextButton(onClick = onDismiss) { Text(dismissLabel) }
+            }
+        }
     }
 }

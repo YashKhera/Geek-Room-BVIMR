@@ -95,15 +95,20 @@ geek-room-bvimr.apk                  # Debug APK copy at project root
 | Collection | Purpose | Access Policy |
 |---|---|---|
 | `/admins/{adminUid}` | Trusted admin UID registry | Self/Admin read, Admin write |
-| `/members/{memberId}` | Non-PII member profile & tier | Signed-in chapter read; self edits safe fields; Admin edits roles/tiers |
+| `/members/{memberId}` | Non-PII member profile & tier | Approved members read; everyone reads own; self edits safe fields; Admin approves, removes & edits roles/tiers |
 | `/member_contacts/{memberId}` | Private PII (email, phone) | Owner & verified Admin only |
-| `/meetings/{meetingId}` | Meetings & check-in codes | Signed-in chapter read; Admin write |
-| `/attendance/{recordId}` | Attendance logs (`{meetingId}_{uid}`) | Signed-in chapter read; self check-in requires `LIVE` meeting + matching code; Admin manages all |
-| `/events/{eventId}` | Chapter events & progress | Signed-in chapter read; Admin write |
-| `/event_assignments/{id}` | Member ↔ Event role & task map | Signed-in chapter read; Admin creates/deletes; assigned member updates own task status/notes |
-| `/projects/{projectId}` | Member project showcase | Signed-in chapter read; owner edits own; Admin can toggle `featured` |
-| `/resources/{resourceId}` | Handbooks, brand kit, links | Signed-in chapter read; Admin write |
+| `/meetings/{meetingId}` | Meetings | Approved members read; Admin write |
+| `/meeting_codes/{meetingId}` | Check-in codes | Admin only |
+| `/check_in_proofs/{meetingId_uid}` | The code a member typed, checked by the rules | Member writes own; Admin read |
+| `/attendance/{recordId}` | Attendance logs (`{meetingId}_{uid}`) | Approved members read; self check-in requires `LIVE` meeting + matching code; Admin manages all |
+| `/events/{eventId}` | Chapter events & progress | Approved members read; Admin write |
+| `/event_assignments/{id}` | Member ↔ Event role & task map | Approved members read; Admin creates/deletes; assigned member updates own task status/notes |
+| `/projects/{projectId}` | Member project showcase | Approved members read; owner edits own; Admin can toggle `featured` |
+| `/resources/{resourceId}` | Handbooks, brand kit, links | Approved members read; Admin write |
 
+- **Joining**: a new Google sign-in creates a `PENDING` profile with no access to chapter data until an admin approves it in the Admin panel. If an admin already added that email to the roster, approving also moves the roster entry's role, tasks and attendance to the new login.
+- **Removing**: members with a login keep an empty `REMOVED` profile, so they cannot simply sign in again. Admins can let them back in.
+- **Deploying**: release the app and `firestore.rules` together. Older app versions cannot sign up new members, check in or save meetings under these rules. The first admin to open the new version moves old check-in codes out of `/meetings`; the codes are replaced.
 - **Bootstrapped Admin**: `yashkhera8678@gmail.com` (verified Google Sign-In) is granted admin privileges automatically in `firestore.rules`. Additional admins can be registered via `/admins/{uid}`.
 
 ---

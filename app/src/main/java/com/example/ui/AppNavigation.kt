@@ -73,6 +73,7 @@ import com.example.data.MemberProfile
 import com.example.data.MemberProject
 import com.example.data.UiState
 import com.example.ui.components.techBlueprintBackground
+import com.example.ui.screens.AccessScreen
 import com.example.ui.screens.AdminMemberFormSheet
 import com.example.ui.screens.AdminScreen
 import com.example.ui.screens.AssignmentFormSheet
@@ -91,6 +92,7 @@ import com.example.ui.screens.ResourceFormSheet
 import com.example.ui.theme.GeekOrange
 import com.example.ui.theme.GeekTeal
 import com.example.ui.theme.GeekRoomTheme
+import com.example.ui.viewmodel.AccessState
 import com.example.ui.viewmodel.ChapterViewModel
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
@@ -156,12 +158,38 @@ private fun AuthenticatedChapterShell(
         }
     )
 
+    val access by vm.accessState.collectAsStateWithLifecycle()
+    if (access is AccessState.Approved) {
+        // Chapter data is only requested from in here, because the rules reject it for anyone else.
+        ApprovedChapterShell(vm, currentUserId, firebaseUser)
+    } else {
+        val context = LocalContext.current
+        val scope = rememberCoroutineScope()
+        GeekRoomTheme(darkTheme = true) {
+            AccessScreen(
+                state = access,
+                email = firebaseUser.email.orEmpty(),
+                onRetry = vm::setUpProfile,
+                onSignOut = { signOutFromChapter(CredentialManager.create(context), scope) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun ApprovedChapterShell(
+    vm: ChapterViewModel,
+    currentUserId: String,
+    firebaseUser: FirebaseUser
+) {
     val isDarkTheme by vm.isDarkTheme.collectAsStateWithLifecycle()
     val isAdmin by vm.isAdmin.collectAsStateWithLifecycle()
     val isBusy by vm.isBusy.collectAsStateWithLifecycle()
     val currentMember by vm.currentMember.collectAsStateWithLifecycle()
     val ownContact by vm.ownContact.collectAsStateWithLifecycle()
     val adminContactsMap by vm.adminContactsMap.collectAsStateWithLifecycle()
+    val meetingCodes by vm.meetingCodes.collectAsStateWithLifecycle()
+    val memberReview by vm.memberReview.collectAsStateWithLifecycle()
     val stats by vm.dashboardStats.collectAsStateWithLifecycle()
 
     val membersState by vm.membersState.collectAsStateWithLifecycle()
@@ -323,6 +351,7 @@ private fun AuthenticatedChapterShell(
                                         currentMember = currentMember,
                                         isAdmin = isAdmin,
                                         isDarkTheme = isDarkTheme,
+                                        joinRequestCount = memberReview.joinRequests.size,
                                         stats = stats,
                                         events = events,
                                         myAssignments = myAssignments,
@@ -351,6 +380,7 @@ private fun AuthenticatedChapterShell(
                                         meetings = meetings,
                                         attendance = attendance,
                                         members = members,
+                                        meetingCodes = meetingCodes,
                                         onOpenCheckIn = { checkInMeeting = it },
                                         onCreateMeeting = {
                                             editingMeeting = null
@@ -426,6 +456,11 @@ private fun AuthenticatedChapterShell(
                                         events = events,
                                         assignments = assignments,
                                         resources = resources,
+                                        currentUserId = currentUserId,
+                                        meetingCodes = meetingCodes,
+                                        memberReview = memberReview,
+                                        onApproveMember = vm::approveMember,
+                                        onLinkRosterEntry = vm::linkRosterEntry,
                                         onSeedStarterData = vm::initializeStarterChapterData,
                                         onAddMember = {
                                             editingMember = null
@@ -435,7 +470,7 @@ private fun AuthenticatedChapterShell(
                                             editingMember = it
                                             showMemberForm = true
                                         },
-                                        onDeleteMember = vm::deleteMember,
+                                        onRemoveMember = vm::removeMember,
                                         onAddMeeting = {
                                             editingMeeting = null
                                             showMeetingForm = true
@@ -534,6 +569,7 @@ private fun AuthenticatedChapterShell(
             if (showMeetingForm) {
                 MeetingFormSheet(
                     existing = editingMeeting,
+                    existingCode = editingMeeting?.let { meetingCodes[it.id] },
                     onDismiss = { showMeetingForm = false },
                     onSave = { id, title, agenda, date, venue, type, code, status ->
                         vm.saveMeeting(id, title, agenda, date, venue, type, code, status) {

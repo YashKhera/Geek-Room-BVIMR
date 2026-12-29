@@ -32,7 +32,7 @@
         "discordHandle": { "type": "string" },
         "photoUrl": { "type": "string" },
         "skills": { "type": "array" },
-        "status": { "type": "string", "enum": ["ACTIVE", "ALUMNI", "INACTIVE"] },
+        "status": { "type": "string", "enum": ["PENDING", "ACTIVE", "ALUMNI", "INACTIVE", "REMOVED"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -66,13 +66,34 @@
           "type": "string",
           "enum": ["ALL_HANDS", "CORE_SYNC", "DOMAIN_JAM", "WORKSHOP", "EVENT_PREP"]
         },
-        "checkInCode": { "type": "string" },
         "status": { "type": "string", "enum": ["SCHEDULED", "LIVE", "CLOSED"] },
         "createdByUid": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["chapterId", "title", "agenda", "meetingDateLabel", "venue", "meetingType", "checkInCode", "status", "createdByUid", "createdAt", "updatedAt"]
+      "required": ["chapterId", "title", "agenda", "meetingDateLabel", "venue", "meetingType", "status", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "MeetingCode": {
+      "title": "MeetingCode",
+      "description": "Admin-only check-in code for the meeting with the same ID.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "updatedAt"]
+    },
+    "CheckInProof": {
+      "title": "CheckInProof",
+      "description": "Code a member typed at check-in, compared with MeetingCode by the security rules.",
+      "type": "object",
+      "properties": {
+        "meetingId": { "type": "string" },
+        "memberUid": { "type": "string" },
+        "code": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["meetingId", "memberUid", "code", "updatedAt"]
     },
     "AttendanceRecord": {
       "title": "AttendanceRecord",
@@ -87,7 +108,6 @@
         "domain": { "type": "string" },
         "status": { "type": "string", "enum": ["PRESENT", "LATE", "EXCUSED", "ABSENT"] },
         "checkInMethod": { "type": "string", "enum": ["CODE", "ADMIN"] },
-        "submittedCode": { "type": "string" },
         "note": { "type": "string" },
         "markedByUid": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -183,7 +203,9 @@
     "/admins/{adminUid}": { "schema": { "$ref": "#/entities/AdminRecord" }, "description": "Admin role registry." },
     "/members/{memberId}": { "schema": { "$ref": "#/entities/MemberProfile" }, "description": "Chapter-visible member profiles." },
     "/member_contacts/{memberId}": { "schema": { "$ref": "#/entities/MemberContact" }, "description": "Split private PII contact info." },
-    "/meetings/{meetingId}": { "schema": { "$ref": "#/entities/Meeting" }, "description": "Scheduled meetings and check-in codes." },
+    "/meetings/{meetingId}": { "schema": { "$ref": "#/entities/Meeting" }, "description": "Scheduled meetings." },
+    "/meeting_codes/{meetingId}": { "schema": { "$ref": "#/entities/MeetingCode" }, "description": "Admin-only check-in codes." },
+    "/check_in_proofs/{recordId}": { "schema": { "$ref": "#/entities/CheckInProof" }, "description": "Codes typed by members at check-in." },
     "/attendance/{recordId}": { "schema": { "$ref": "#/entities/AttendanceRecord" }, "description": "Meeting attendance logs." },
     "/events/{eventId}": { "schema": { "$ref": "#/entities/ChapterEvent" }, "description": "Planned Geek Room events." },
     "/event_assignments/{assignmentId}": { "schema": { "$ref": "#/entities/EventAssignment" }, "description": "Event role and task mappings." },

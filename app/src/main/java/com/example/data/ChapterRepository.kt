@@ -11,6 +11,8 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.Source
+import com.google.firebase.firestore.WriteBatch
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -19,7 +21,9 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
-import kotlin.random.Random
+import java.security.SecureRandom
+
+data class OwnProfile(val profile: MemberProfile?, val hasPendingWrites: Boolean)
 
 class ChapterRepository(
     private val db: FirebaseFirestore,
@@ -69,6 +73,33 @@ class ChapterRepository(
                                 .thenBy { it.displayName.lowercase() }
                         )
                 }
+                .logStreamErrors(OperationType.LIST, path, uid)
+        )
+    }
+
+    /** The signed-in user's own profile, readable even before an admin approves them. */
+    fun observeOwnProfile(uid: String): Flow<OwnProfile> = flow {
+        emitAll(
+            db.collection("members").document(uid)
+                .snapshots()
+                .map { snap ->
+                    OwnProfile(
+                        profile = if (snap.exists()) {
+                            snap.toObject(MemberProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        } else null,
+                        hasPendingWrites = snap.metadata.hasPendingWrites()
+                    )
+                }
+                .logStreamErrors(OperationType.GET, "members/$uid", uid)
+        )
+    }
+
+    fun observeMeetingCodesForAdmin(uid: String): Flow<Map<String, String>> = flow {
+        val path = "meeting_codes"
+        emitAll(
+            db.collection(path)
+                .snapshots()
+                .map { snap -> snap.documents.associate { it.id to it.getString("code").orEmpty() } }
                 .logStreamErrors(OperationType.LIST, path, uid)
         )
     }
@@ -236,6 +267,12 @@ class ChapterRepository(
         val snap = memberRef.get().await()
         val isBootAdmin = isCurrentUserBootstrappedAdmin()
 
+        if (snap.exists() && !isBootAdmin &&
+            enumFromRaw(snap.getString("status"), MemberStatus.ACTIVE) == MemberStatus.REMOVED
+        ) {
+            return@runCatchingMutation
+        }
+
         if (!snap.exists()) {
             val safeName = (user.displayName ?: user.email?.substringBefore("@") ?: "Geek Member")
                 .trim().take(80).padEnd(2, '_')
@@ -244,7 +281,7 @@ class ChapterRepository(
                 "userId" to uid,
                 "displayName" to safeName,
                 "tier" to if (isBootAdmin) MemberTier.CORE.name else MemberTier.MEMBER.name,
-                "chapterRole" to if (isBootAdmin) "Chapter Lead" else "Member",
+                "chapterRole" to if (isBootAdmin) "Chapter Lead" else DEFAULT_CHAPTER_ROLE,
                 "domain" to if (isBootAdmin) ChapterDomain.APP_DEV.name else ChapterDomain.WEB_DEV.name,
                 "yearBranch" to "",
                 "bio" to if (isBootAdmin) "Leading Geek Room BVIMR chapter operations & community tech." else "",
@@ -253,13 +290,18 @@ class ChapterRepository(
                 "discordHandle" to "",
                 "photoUrl" to user.photoUrl?.toString()?.take(500).orEmpty(),
                 "skills" to if (isBootAdmin) listOf("Kotlin", "Jetpack Compose", "Community") else emptyList<String>(),
-                "status" to MemberStatus.ACTIVE.name,
+                "status" to if (isBootAdmin) MemberStatus.ACTIVE.name else MemberStatus.PENDING.name,
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             ).filterValues { it != null }
             memberRef.set(payload).await()
         }
 
+        ensureOwnContact(user)
+    }
+
+    private suspend fun ensureOwnContact(user: FirebaseUser) {
+        val uid = user.uid
         val contactRef = db.collection("member_contacts").document(uid)
         val contactSnap = contactRef.get().await()
         val safeEmail = (user.email ?: "member@geekroom.local").take(180)
@@ -312,6 +354,8 @@ class ChapterRepository(
 
         val contactEmail = email.trim().ifBlank { auth.currentUser?.email ?: "member@geekroom.local" }.take(180)
         require(contactEmail.length >= 3) { "Valid email is required." }
+        // Someone restored after removal has a profile but no contact document yet.
+        auth.currentUser?.let { ensureOwnContact(it) }
         db.collection("member_contacts").document(uid).update(
             mapOf(
                 "email" to contactEmail,
@@ -344,7 +388,7 @@ class ChapterRepository(
         require(cleanRole.length >= 2) { "Role title must be at least 2 characters." }
         val cleanSkills = skills.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(10)
 
-        val docId = existingId?.takeIf { it.isNotBlank() } ?: db.collection("members").document().id
+        val docId = existingId?.takeIf { it.isNotBlank() } ?: newRosterId(db.collection("members").document().id)
         val docRef = db.collection("members").document(docId)
 
         if (existingId.isNullOrBlank()) {
@@ -414,12 +458,158 @@ class ChapterRepository(
         }
     }
 
-    suspend fun deleteMember(memberId: String): Result<Unit> = runCatchingMutation(
-        OperationType.DELETE, "members/$memberId"
+    /** Lets a pending person in, or restores a removed one. */
+    suspend fun approveMember(memberId: String): Result<Unit> = runCatchingMutation(
+        OperationType.UPDATE, "members/$memberId"
     ) {
         requireUserId()
+        db.collection("members").document(memberId).update(
+            mapOf("status" to MemberStatus.ACTIVE.name, "updatedAt" to FieldValue.serverTimestamp())
+        ).await()
+    }
+
+    /**
+     * Moves everything recorded against an admin-created roster entry onto the person's login
+     * profile, then deletes the entry. The entry goes last, so a run that fails halfway can
+     * simply be repeated.
+     */
+    suspend fun linkRosterEntry(rosterId: String, memberId: String): Result<Unit> = runCatchingMutation(
+        OperationType.WRITE, "members/$memberId"
+    ) {
+        val adminUid = requireUserId()
+        require(isRosterOnlyId(rosterId) && !isRosterOnlyId(memberId)) { "These profiles cannot be linked." }
+        val members = db.collection("members")
+        val contacts = db.collection("member_contacts")
+        val roster = members.document(rosterId).get(Source.SERVER).await().toObject(MemberProfile::class.java)
+        val login = members.document(memberId).get(Source.SERVER).await().toObject(MemberProfile::class.java)
+        checkNotNull(roster) { "That roster entry no longer exists." }
+        checkNotNull(login) { "That member no longer exists." }
+
+        // Attendance IDs contain the member ID, so each record is copied and the old one deleted.
+        val oldAttendance = db.collection("attendance")
+            .whereEqualTo("memberUid", rosterId).get(Source.SERVER).await()
+        val ownAttendance = db.collection("attendance")
+            .whereEqualTo("memberUid", memberId).get(Source.SERVER).await()
+            .documents.associateBy { it.getString("meetingId").orEmpty() }
+        val attended = setOf(AttendanceStatus.PRESENT.name, AttendanceStatus.LATE.name)
+        val moves = oldAttendance.documents.map<DocumentSnapshot, (WriteBatch) -> Unit> { old ->
+            val meetingId = old.getString("meetingId").orEmpty()
+            val own = ownAttendance[meetingId]
+            { batch ->
+                if (own == null) {
+                    val copy = old.data.orEmpty() - "submittedCode" + mapOf(
+                        "memberUid" to memberId,
+                        "memberName" to login.displayName,
+                        "markedByUid" to adminUid,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                    batch.set(db.collection("attendance").document("${meetingId}_$memberId"), copy)
+                } else if (old.getString("status") in attended && own.getString("status") !in attended) {
+                    batch.update(
+                        own.reference,
+                        mapOf(
+                            "status" to old.getString("status"),
+                            "markedByUid" to adminUid,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+                batch.delete(old.reference)
+            }
+        }
+
+        val assignments = db.collection("event_assignments")
+            .whereEqualTo("memberUid", rosterId).get(Source.SERVER).await()
+            .documents.map<DocumentSnapshot, (WriteBatch) -> Unit> { doc ->
+                { batch ->
+                    batch.update(
+                        doc.reference,
+                        mapOf(
+                            "memberUid" to memberId,
+                            "memberName" to login.displayName,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+            }
+        val ledEvents = db.collection("events")
+            .whereEqualTo("leadUid", rosterId).get(Source.SERVER).await()
+            .documents.map<DocumentSnapshot, (WriteBatch) -> Unit> { doc ->
+                { batch ->
+                    batch.update(
+                        doc.reference,
+                        mapOf(
+                            "leadUid" to memberId,
+                            "leadName" to login.displayName,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+            }
+        commitInChunks(moves + assignments + ledEvents)
+
+        val rosterPhone = contacts.document(rosterId).get(Source.SERVER).await().getString("phone").orEmpty()
+        val loginContact = contacts.document(memberId).get(Source.SERVER).await()
+        val finish = db.batch()
+        finish.update(
+            members.document(memberId),
+            mergedProfileFields(roster, login) + ("updatedAt" to FieldValue.serverTimestamp())
+        )
+        if (loginContact.exists() && loginContact.getString("phone").isNullOrBlank() && rosterPhone.isNotBlank()) {
+            finish.update(
+                loginContact.reference,
+                mapOf("phone" to rosterPhone, "updatedAt" to FieldValue.serverTimestamp())
+            )
+        }
+        finish.delete(members.document(rosterId))
+        finish.delete(contacts.document(rosterId))
+        finish.commit().await()
+    }
+
+    /** Each write may add up to two operations; Firestore allows 500 per batch. */
+    private suspend fun commitInChunks(writes: List<(WriteBatch) -> Unit>) {
+        writes.chunked(200).forEach { chunk ->
+            val batch = db.batch()
+            chunk.forEach { write -> write(batch) }
+            batch.commit().await()
+        }
+    }
+
+    /**
+     * Roster-only entries are deleted. People with a login keep a stripped REMOVED profile:
+     * deleting it would let the app create a new one at their next sign-in.
+     */
+    suspend fun removeMember(memberId: String): Result<Unit> = runCatchingMutation(
+        OperationType.DELETE, "members/$memberId"
+    ) {
+        val uid = requireUserId()
         require(memberId.isNotBlank())
-        db.collection("members").document(memberId).delete().await()
+        require(memberId != uid) { "You cannot remove yourself." }
+        val memberRef = db.collection("members").document(memberId)
+        val batch = db.batch()
+        if (isRosterOnlyId(memberId)) {
+            batch.delete(memberRef)
+        } else {
+            batch.update(
+                memberRef,
+                mapOf(
+                    "status" to MemberStatus.REMOVED.name,
+                    "tier" to MemberTier.MEMBER.name,
+                    "chapterRole" to DEFAULT_CHAPTER_ROLE,
+                    "yearBranch" to "",
+                    "bio" to "",
+                    "githubUrl" to "",
+                    "linkedinUrl" to "",
+                    "discordHandle" to "",
+                    "photoUrl" to "",
+                    "skills" to emptyList<String>(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            batch.delete(db.collection("admins").document(memberId))
+        }
+        batch.delete(db.collection("member_contacts").document(memberId))
+        batch.commit().await()
     }
 
     // ------------------------------------------------------------------
@@ -445,50 +635,90 @@ class ChapterRepository(
         require(cleanVenue.length >= 2) { "Venue is required." }
         require(cleanCode.length in 4..12) { "Check-in code must be 4 to 12 characters." }
 
-        if (existingId.isNullOrBlank()) {
-            db.collection("meetings").document().set(
-                mapOf(
+        val isNew = existingId.isNullOrBlank()
+        val meetingRef = if (isNew) db.collection("meetings").document()
+        else db.collection("meetings").document(existingId.orEmpty())
+        val fields = mapOf(
+            "title" to cleanTitle,
+            "agenda" to agenda.trim().take(500),
+            "meetingDateLabel" to cleanDate,
+            "venue" to cleanVenue,
+            "meetingType" to type.name,
+            "status" to status.name,
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+        val batch = db.batch()
+        if (isNew) {
+            batch.set(
+                meetingRef,
+                fields + mapOf(
                     "chapterId" to CHAPTER_ID_BVIMR,
-                    "title" to cleanTitle,
-                    "agenda" to agenda.trim().take(500),
-                    "meetingDateLabel" to cleanDate,
-                    "venue" to cleanVenue,
-                    "meetingType" to type.name,
-                    "checkInCode" to cleanCode,
-                    "status" to status.name,
                     "createdByUid" to uid,
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
+                    "createdAt" to FieldValue.serverTimestamp()
                 )
-            ).await()
+            )
         } else {
-            db.collection("meetings").document(existingId).update(
-                mapOf(
-                    "title" to cleanTitle,
-                    "agenda" to agenda.trim().take(500),
-                    "meetingDateLabel" to cleanDate,
-                    "venue" to cleanVenue,
-                    "meetingType" to type.name,
-                    "checkInCode" to cleanCode,
-                    "status" to status.name,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
+            batch.update(meetingRef, fields + (LEGACY_CODE_FIELD to FieldValue.delete()))
         }
+        batch.setMeetingCode(meetingRef.id, cleanCode)
+        batch.commit().await()
     }
+
+    /** Codes live in their own admin-only collection: every member can read /meetings. */
+    private fun WriteBatch.setMeetingCode(meetingId: String, code: String) {
+        set(
+            db.collection("meeting_codes").document(meetingId),
+            mapOf("code" to code, "updatedAt" to FieldValue.serverTimestamp())
+        )
+    }
+
+    /**
+     * Older versions stored the code on the meeting itself, where all members could read it.
+     * Removes that field and issues a new private code wherever one is missing.
+     */
+    suspend fun moveLegacyMeetingCodes(): Result<Unit> =
+        runCatchingMutation(OperationType.WRITE, "meeting_codes") {
+            requireUserId()
+            val withCode = db.collection("meeting_codes").get(Source.SERVER).await().documents.map { it.id }.toSet()
+            val writes = db.collection("meetings").whereEqualTo("chapterId", CHAPTER_ID_BVIMR)
+                .get(Source.SERVER).await().documents
+                .filter { it.contains(LEGACY_CODE_FIELD) || it.id !in withCode }
+                .map<DocumentSnapshot, (WriteBatch) -> Unit> { doc ->
+                    { batch ->
+                        if (doc.contains(LEGACY_CODE_FIELD)) {
+                            batch.update(
+                                doc.reference,
+                                mapOf(
+                                    LEGACY_CODE_FIELD to FieldValue.delete(),
+                                    "updatedAt" to FieldValue.serverTimestamp()
+                                )
+                            )
+                        }
+                        if (doc.id !in withCode) batch.setMeetingCode(doc.id, generateCheckInCode())
+                    }
+                }
+            commitInChunks(writes)
+        }
 
     suspend fun updateMeetingStatus(meetingId: String, status: MeetingStatus): Result<Unit> =
         runCatchingMutation(OperationType.UPDATE, "meetings/$meetingId") {
             requireUserId()
             db.collection("meetings").document(meetingId).update(
-                mapOf("status" to status.name, "updatedAt" to FieldValue.serverTimestamp())
+                mapOf(
+                    "status" to status.name,
+                    LEGACY_CODE_FIELD to FieldValue.delete(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
             ).await()
         }
 
     suspend fun deleteMeeting(meetingId: String): Result<Unit> =
         runCatchingMutation(OperationType.DELETE, "meetings/$meetingId") {
             requireUserId()
-            db.collection("meetings").document(meetingId).delete().await()
+            db.batch()
+                .delete(db.collection("meetings").document(meetingId))
+                .delete(db.collection("meeting_codes").document(meetingId))
+                .commit().await()
         }
 
     suspend fun checkInWithCode(
@@ -500,14 +730,26 @@ class ChapterRepository(
         val uid = requireUserId()
         val normalized = enteredCode.trim().uppercase().replace(" ", "")
         require(meeting.statusEnum == MeetingStatus.LIVE) { "This meeting is not open for check-in right now." }
-        require(normalized == meeting.checkInCode.uppercase()) { "Invalid check-in code. Please check the meeting screen." }
+        require(normalized.length in 4..12) { "Check-in code must be 4 to 12 characters." }
         val docId = "${meeting.id}_$uid"
         val docRef = db.collection("attendance").document(docId)
         val snap = docRef.get().await()
         if (snap.exists()) {
             throw IllegalStateException("Your attendance is already recorded for this meeting.")
         }
-        docRef.set(
+        // The app never sees the real code; firestore.rules compares the proof with it.
+        val batch = db.batch()
+        batch.set(
+            db.collection("check_in_proofs").document(docId),
+            mapOf(
+                "meetingId" to meeting.id,
+                "memberUid" to uid,
+                "code" to normalized,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        )
+        batch.set(
+            docRef,
             mapOf(
                 "chapterId" to CHAPTER_ID_BVIMR,
                 "meetingId" to meeting.id,
@@ -517,13 +759,18 @@ class ChapterRepository(
                 "domain" to memberDomain.take(30).ifBlank { ChapterDomain.WEB_DEV.name },
                 "status" to AttendanceStatus.PRESENT.name,
                 "checkInMethod" to CheckInMethod.CODE.name,
-                "submittedCode" to normalized,
                 "note" to "",
                 "markedByUid" to uid,
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
-        ).await()
+        )
+        try {
+            batch.commit().await()
+        } catch (e: FirebaseFirestoreException) {
+            if (e.code != FirebaseFirestoreException.Code.PERMISSION_DENIED) throw e
+            throw IllegalStateException("Wrong check-in code, or check-in has just closed.", e)
+        }
     }
 
     suspend fun markAttendanceByAdmin(
@@ -838,13 +1085,14 @@ class ChapterRepository(
                     "meetingDateLabel" to "Every Friday · 4:00 PM",
                     "venue" to "Seminar Hall B, BVIMR",
                     "meetingType" to MeetingType.ALL_HANDS.name,
-                    "checkInCode" to generateCheckInCode(),
                     "status" to MeetingStatus.LIVE.name,
                     "createdByUid" to uid,
                     "createdAt" to ts,
                     "updatedAt" to ts
                 )
             )
+
+            batch.setMeetingCode(mtgRef.id, generateCheckInCode())
 
             val eventRef = db.collection("events").document("starter_hackathon")
             batch.set(
@@ -915,9 +1163,13 @@ class ChapterRepository(
     }
 
     companion object {
-        fun generateCheckInCode(): String {
-            val digits = Random.nextInt(1000, 9999)
-            return "GR$digits"
-        }
+        private const val LEGACY_CODE_FIELD = "checkInCode"
+
+        // No 0/O or 1/I: people copy these off a projector.
+        private const val CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+        private val secureRandom = SecureRandom()
+
+        fun generateCheckInCode(): String =
+            (1..6).map { CODE_ALPHABET[secureRandom.nextInt(CODE_ALPHABET.length)] }.joinToString("")
     }
 }

@@ -7,6 +7,7 @@ import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.ServerTimestamp
 
 const val CHAPTER_ID_BVIMR = "bvimr"
+const val DEFAULT_CHAPTER_ROLE = "Member"
 const val BOOTSTRAPPED_ADMIN_EMAIL = "yashkhera8678@gmail.com"
 
 inline fun <reified T : Enum<T>> enumFromRaw(raw: String?, default: T): T {
@@ -31,10 +32,15 @@ enum class ChapterDomain(val label: String, val shortCode: String) {
     MEDIA("Media & PR", "PR")
 }
 
-enum class MemberStatus(val label: String) {
-    ACTIVE("Active"),
-    ALUMNI("Alumni"),
-    INACTIVE("Inactive")
+enum class MemberStatus(val label: String, val hasAccess: Boolean) {
+    /** Signed in, waiting for an admin to let them in. */
+    PENDING("Pending", false),
+    ACTIVE("Active", true),
+    ALUMNI("Alumni", true),
+    INACTIVE("Inactive", true),
+
+    /** Kept as a marker so a removed person cannot sign in and get a fresh profile. */
+    REMOVED("Removed", false)
 }
 
 enum class MeetingType(val label: String) {
@@ -157,7 +163,6 @@ data class Meeting(
     val meetingDateLabel: String = "",
     val venue: String = "",
     val meetingType: String = MeetingType.ALL_HANDS.name,
-    val checkInCode: String = "",
     val status: String = MeetingStatus.SCHEDULED.name,
     val createdByUid: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
@@ -179,7 +184,6 @@ data class AttendanceRecord(
     val domain: String = ChapterDomain.WEB_DEV.name,
     val status: String = AttendanceStatus.PRESENT.name,
     val checkInMethod: String = CheckInMethod.CODE.name,
-    val submittedCode: String = "",
     val note: String = "",
     val markedByUid: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,

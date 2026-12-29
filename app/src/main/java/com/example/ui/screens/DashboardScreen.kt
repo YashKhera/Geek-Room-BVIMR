@@ -88,6 +88,7 @@ fun DashboardScreen(
     currentMember: MemberProfile?,
     isAdmin: Boolean,
     isDarkTheme: Boolean,
+    joinRequestCount: Int,
     stats: ChapterDashboardStats,
     events: List<ChapterEvent>,
     myAssignments: List<EventAssignment>,
@@ -410,7 +411,9 @@ fun DashboardScreen(
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Open Admin Control Panel", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-                            Text("Manage roster, events, task maps, meetings & resources", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                if (joinRequestCount > 0) "Join requests waiting: $joinRequestCount"
+                                else "Manage roster, events, task maps, meetings & resources", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }

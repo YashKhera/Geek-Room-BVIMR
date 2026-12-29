@@ -209,7 +209,7 @@ fun AdminMemberFormSheet(
             }
             Text("Status", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MemberStatus.entries.forEach { s ->
+                MemberStatus.entries.filter { it.hasAccess }.forEach { s ->
                     FilterChip(selected = status == s, onClick = { status = s }, label = { Text(s.label) })
                 }
             }
@@ -238,6 +238,7 @@ fun AdminMemberFormSheet(
 @Composable
 fun MeetingFormSheet(
     existing: Meeting?,
+    existingCode: String?,
     onDismiss: () -> Unit,
     onSave: (String?, String, String, String, String, MeetingType, String, MeetingStatus) -> Unit
 ) {
@@ -246,7 +247,7 @@ fun MeetingFormSheet(
     var dateLabel by remember { mutableStateOf(existing?.meetingDateLabel ?: "Fri · 4:00 PM") }
     var venue by remember { mutableStateOf(existing?.venue ?: "Seminar Hall B") }
     var type by remember { mutableStateOf(existing?.typeEnum ?: MeetingType.ALL_HANDS) }
-    var code by remember { mutableStateOf(existing?.checkInCode ?: ChapterRepository.generateCheckInCode()) }
+    var code by remember(existingCode) { mutableStateOf(existingCode ?: ChapterRepository.generateCheckInCode()) }
     var status by remember { mutableStateOf(existing?.statusEnum ?: MeetingStatus.LIVE) }
 
     ModalBottomSheet(

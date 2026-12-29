@@ -33,6 +33,19 @@ service cloud.firestore {
       );
     }
 
+    // Signed in AND let in by an admin. New sign-ups are PENDING and removed people are
+    // REMOVED; neither can read or write chapter data. A missing profile also denies.
+    function isApproved() {
+      return isAdmin() || (
+        isSignedIn() &&
+        get(/databases/$(database)/documents/members/$(request.auth.uid)).data.status in ['ACTIVE', 'ALUMNI', 'INACTIVE']
+      );
+    }
+
+    function hasVerifiedEmail() {
+      return request.auth.token.email_verified == true;
+    }
+
     function isValidTimestamp(ts) {
       return ts is timestamp && ts <= request.time;
     }
@@ -65,7 +78,7 @@ service cloud.firestore {
              data.tier in ['CORE', 'CREW', 'MEMBER'] &&
              isBoundedString(data.chapterRole, 2, 60) &&
              data.domain in ['APP_DEV', 'WEB_DEV', 'AI_ML', 'UI_UX', 'DSA_CP', 'CLOUD_DEVOPS', 'MANAGEMENT', 'MEDIA'] &&
-             data.status in ['ACTIVE', 'ALUMNI', 'INACTIVE'] &&
+             data.status in ['PENDING', 'ACTIVE', 'ALUMNI', 'INACTIVE', 'REMOVED'] &&
              isOptionalString(data, 'yearBranch', 60) &&
              isOptionalString(data, 'bio', 400) &&
              isOptionalString(data, 'githubUrl', 240) &&
@@ -93,7 +106,7 @@ service cloud.firestore {
              isBoundedString(data.meetingDateLabel, 2, 60) &&
              isBoundedString(data.venue, 2, 100) &&
              data.meetingType in ['ALL_HANDS', 'CORE_SYNC', 'DOMAIN_JAM', 'WORKSHOP', 'EVENT_PREP'] &&
-             isBoundedString(data.checkInCode, 4, 12) &&
+             !('checkInCode' in data) &&
              data.status in ['SCHEDULED', 'LIVE', 'CLOSED'] &&
              isBoundedString(data.createdByUid, 1, 128) &&
              isValidTimestamp(data.createdAt) &&
@@ -109,7 +122,6 @@ service cloud.firestore {
              isBoundedString(data.domain, 2, 30) &&
              data.status in ['PRESENT', 'LATE', 'EXCUSED', 'ABSENT'] &&
              data.checkInMethod in ['CODE', 'ADMIN'] &&
-             isOptionalString(data, 'submittedCode', 12) &&
              isOptionalString(data, 'note', 240) &&
              isBoundedString(data.markedByUid, 1, 128) &&
              isValidTimestamp(data.createdAt) &&
@@ -194,17 +206,17 @@ service cloud.firestore {
     // /members/{memberId}  (Non-PII chapter directory)
     // ------------------------------------------------------------------
     match /members/{memberId} {
-      allow get: if isSignedIn() && isValidId(memberId) && (
-        request.auth.uid == memberId || existing().chapterId == 'bvimr' || isAdmin()
-      );
-      allow list: if isSignedIn() && (resource.data.chapterId == 'bvimr' || isAdmin());
+      // Everyone may read their own profile: that is how the app knows they are still pending.
+      allow get: if isSignedIn() && isValidId(memberId) && (request.auth.uid == memberId || isApproved());
+      allow list: if isApproved() && (resource.data.chapterId == 'bvimr' || isAdmin());
 
       allow create: if isSignedIn() && isValidId(memberId) &&
                        incoming().keys().hasAll(['chapterId', 'userId', 'displayName', 'tier', 'chapterRole', 'domain', 'status', 'createdAt', 'updatedAt']) &&
                        incoming().keys().hasOnly(['chapterId', 'userId', 'displayName', 'tier', 'chapterRole', 'domain', 'yearBranch', 'bio', 'githubUrl', 'linkedinUrl', 'discordHandle', 'photoUrl', 'skills', 'status', 'createdAt', 'updatedAt']) &&
                        isValidMemberProfile(incoming()) && (
                          isAdmin() ||
-                         (request.auth.uid == memberId && incoming().userId == request.auth.uid && incoming().tier == 'MEMBER' && incoming().status == 'ACTIVE')
+                         (request.auth.uid == memberId && incoming().userId == request.auth.uid && hasVerifiedEmail() &&
+                          incoming().tier == 'MEMBER' && incoming().chapterRole == 'Member' && incoming().status == 'PENDING')
                        );
 
       allow update: if isSignedIn() && isValidId(memberId) &&
@@ -216,7 +228,7 @@ service cloud.firestore {
                            'displayName', 'tier', 'chapterRole', 'domain', 'yearBranch', 'bio',
                            'githubUrl', 'linkedinUrl', 'discordHandle', 'photoUrl', 'skills', 'status', 'updatedAt'
                          ])) ||
-                         (request.auth.uid == memberId && incoming().diff(existing()).affectedKeys().hasOnly([
+                         (request.auth.uid == memberId && isApproved() && incoming().diff(existing()).affectedKeys().hasOnly([
                            'displayName', 'domain', 'yearBranch', 'bio', 'githubUrl', 'linkedinUrl',
                            'discordHandle', 'photoUrl', 'skills', 'updatedAt'
                          ]))
@@ -236,13 +248,18 @@ service cloud.firestore {
                        incoming().keys().hasAll(['userId', 'email', 'createdAt', 'updatedAt']) &&
                        incoming().keys().hasOnly(['userId', 'email', 'phone', 'emergencyNote', 'createdAt', 'updatedAt']) &&
                        isValidMemberContact(incoming()) &&
-                       (isAdmin() || (request.auth.uid == memberId && incoming().userId == request.auth.uid));
+                       (isAdmin() || (
+                         // The email must be the verified login email: admins match join requests on it.
+                         request.auth.uid == memberId && incoming().userId == request.auth.uid &&
+                         hasVerifiedEmail() && incoming().email == request.auth.token.email &&
+                         get(/databases/$(database)/documents/members/$(memberId)).data.status != 'REMOVED'
+                       ));
 
       allow update: if isSignedIn() && isValidId(memberId) &&
                        isValidMemberContact(incoming()) &&
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt &&
-                       (isAdmin() || request.auth.uid == memberId) &&
+                       (isAdmin() || (request.auth.uid == memberId && isApproved())) &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['email', 'phone', 'emergencyNote', 'updatedAt']);
 
       allow delete: if isAdmin() && isValidId(memberId);
@@ -252,12 +269,12 @@ service cloud.firestore {
     // /meetings/{meetingId}
     // ------------------------------------------------------------------
     match /meetings/{meetingId} {
-      allow get: if isSignedIn() && isValidId(meetingId) && (existing().chapterId == 'bvimr' || isAdmin());
-      allow list: if isSignedIn() && (resource.data.chapterId == 'bvimr' || isAdmin());
+      allow get: if isApproved() && isValidId(meetingId) && (existing().chapterId == 'bvimr' || isAdmin());
+      allow list: if isApproved() && (resource.data.chapterId == 'bvimr' || isAdmin());
 
       allow create: if isAdmin() && isValidId(meetingId) &&
-                       incoming().keys().hasAll(['chapterId', 'title', 'agenda', 'meetingDateLabel', 'venue', 'meetingType', 'checkInCode', 'status', 'createdByUid', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['chapterId', 'title', 'agenda', 'meetingDateLabel', 'venue', 'meetingType', 'checkInCode', 'status', 'createdByUid', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasAll(['chapterId', 'title', 'agenda', 'meetingDateLabel', 'venue', 'meetingType', 'status', 'createdByUid', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['chapterId', 'title', 'agenda', 'meetingDateLabel', 'venue', 'meetingType', 'status', 'createdByUid', 'createdAt', 'updatedAt']) &&
                        incoming().createdByUid == request.auth.uid &&
                        isValidMeeting(incoming());
 
@@ -266,6 +283,7 @@ service cloud.firestore {
                        incoming().chapterId == existing().chapterId &&
                        incoming().createdByUid == existing().createdByUid &&
                        incoming().createdAt == existing().createdAt &&
+                       // 'checkInCode' is listed so the legacy field can be deleted; isValidMeeting forbids keeping it.
                        incoming().diff(existing()).affectedKeys().hasOnly([
                          'title', 'agenda', 'meetingDateLabel', 'venue', 'meetingType', 'checkInCode', 'status', 'updatedAt'
                        ]);
@@ -274,31 +292,56 @@ service cloud.firestore {
     }
 
     // ------------------------------------------------------------------
+    // /meeting_codes/{meetingId}  (Check-in codes: admins only)
+    // ------------------------------------------------------------------
+    match /meeting_codes/{meetingId} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && isValidId(meetingId) &&
+                       incoming().keys().hasOnly(['code', 'updatedAt']) &&
+                       isBoundedString(incoming().code, 4, 12) &&
+                       isValidTimestamp(incoming().updatedAt);
+      allow delete: if isAdmin() && isValidId(meetingId);
+    }
+
+    // ------------------------------------------------------------------
+    // /check_in_proofs/{recordId}  (The code a member typed. Kept out of
+    // /attendance because every approved member can read that collection.)
+    // ------------------------------------------------------------------
+    match /check_in_proofs/{recordId} {
+      allow read, delete: if isAdmin();
+      allow create, update: if isApproved() && isValidId(recordId) &&
+                       incoming().keys().hasOnly(['meetingId', 'memberUid', 'code', 'updatedAt']) &&
+                       isBoundedString(incoming().meetingId, 1, 128) &&
+                       incoming().memberUid == request.auth.uid &&
+                       recordId == (incoming().meetingId + '_' + request.auth.uid) &&
+                       isBoundedString(incoming().code, 4, 12) &&
+                       isValidTimestamp(incoming().updatedAt);
+    }
+
+    // ------------------------------------------------------------------
     // /attendance/{recordId}
     // ------------------------------------------------------------------
     match /attendance/{recordId} {
-      allow get: if isSignedIn() && isValidId(recordId) && (
-        existing().chapterId == 'bvimr' || existing().memberUid == request.auth.uid || isAdmin()
-      );
-      allow list: if isSignedIn() && (
-        resource.data.chapterId == 'bvimr' || resource.data.memberUid == request.auth.uid || isAdmin()
-      );
+      // No field checks on get: the app reads the record before check-in, when it does not exist yet.
+      allow get: if isApproved() && isValidId(recordId);
+      allow list: if isApproved() && (resource.data.chapterId == 'bvimr' || isAdmin());
 
-      allow create: if isSignedIn() && isValidId(recordId) &&
+      allow create: if isApproved() && isValidId(recordId) &&
                        incoming().keys().hasAll(['chapterId', 'meetingId', 'meetingTitle', 'memberUid', 'memberName', 'domain', 'status', 'checkInMethod', 'markedByUid', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['chapterId', 'meetingId', 'meetingTitle', 'memberUid', 'memberName', 'domain', 'status', 'checkInMethod', 'submittedCode', 'note', 'markedByUid', 'createdAt', 'updatedAt']) &&
-                       isValidAttendanceRecord(incoming()) &&
-                       exists(/databases/$(database)/documents/meetings/$(incoming().meetingId)) && (
+                       incoming().keys().hasOnly(['chapterId', 'meetingId', 'meetingTitle', 'memberUid', 'memberName', 'domain', 'status', 'checkInMethod', 'note', 'markedByUid', 'createdAt', 'updatedAt']) &&
+                       isValidAttendanceRecord(incoming()) && (
                          (isAdmin() && incoming().markedByUid == request.auth.uid) ||
                          (
+                           isApproved() &&
                            incoming().memberUid == request.auth.uid &&
                            incoming().markedByUid == request.auth.uid &&
                            incoming().checkInMethod == 'CODE' &&
                            incoming().status == 'PRESENT' &&
                            recordId == (incoming().meetingId + '_' + request.auth.uid) &&
-                           ('submittedCode' in incoming()) &&
                            get(/databases/$(database)/documents/meetings/$(incoming().meetingId)).data.status == 'LIVE' &&
-                           get(/databases/$(database)/documents/meetings/$(incoming().meetingId)).data.checkInCode == incoming().submittedCode
+                           // Same batch must write the typed code to check_in_proofs.
+                           getAfter(/databases/$(database)/documents/check_in_proofs/$(recordId)).data.code ==
+                             get(/databases/$(database)/documents/meeting_codes/$(incoming().meetingId)).data.code
                          )
                        );
 
@@ -317,8 +360,8 @@ service cloud.firestore {
     // /events/{eventId}
     // ------------------------------------------------------------------
     match /events/{eventId} {
-      allow get: if isSignedIn() && isValidId(eventId) && (existing().chapterId == 'bvimr' || isAdmin());
-      allow list: if isSignedIn() && (resource.data.chapterId == 'bvimr' || isAdmin());
+      allow get: if isApproved() && isValidId(eventId) && (existing().chapterId == 'bvimr' || isAdmin());
+      allow list: if isApproved() && (resource.data.chapterId == 'bvimr' || isAdmin());
 
       allow create: if isAdmin() && isValidId(eventId) &&
                        incoming().keys().hasAll(['chapterId', 'title', 'description', 'eventDateLabel', 'venue', 'eventType', 'status', 'leadUid', 'leadName', 'progressPercent', 'createdByUid', 'createdAt', 'updatedAt']) &&
@@ -343,10 +386,10 @@ service cloud.firestore {
     // /event_assignments/{assignmentId}
     // ------------------------------------------------------------------
     match /event_assignments/{assignmentId} {
-      allow get: if isSignedIn() && isValidId(assignmentId) && (
+      allow get: if isApproved() && isValidId(assignmentId) && (
         existing().chapterId == 'bvimr' || existing().memberUid == request.auth.uid || isAdmin()
       );
-      allow list: if isSignedIn() && (
+      allow list: if isApproved() && (
         resource.data.chapterId == 'bvimr' || resource.data.memberUid == request.auth.uid || isAdmin()
       );
 
@@ -357,7 +400,7 @@ service cloud.firestore {
                        isValidEventAssignment(incoming()) &&
                        exists(/databases/$(database)/documents/events/$(incoming().eventId));
 
-      allow update: if isSignedIn() && isValidId(assignmentId) &&
+      allow update: if isApproved() && isValidId(assignmentId) &&
                        isValidEventAssignment(incoming()) &&
                        incoming().chapterId == existing().chapterId &&
                        incoming().eventId == existing().eventId &&
@@ -378,14 +421,14 @@ service cloud.firestore {
     // /projects/{projectId}
     // ------------------------------------------------------------------
     match /projects/{projectId} {
-      allow get: if isSignedIn() && isValidId(projectId) && (
+      allow get: if isApproved() && isValidId(projectId) && (
         existing().chapterId == 'bvimr' || existing().ownerUid == request.auth.uid || isAdmin()
       );
-      allow list: if isSignedIn() && (
+      allow list: if isApproved() && (
         resource.data.chapterId == 'bvimr' || resource.data.ownerUid == request.auth.uid || isAdmin()
       );
 
-      allow create: if isSignedIn() && isValidId(projectId) &&
+      allow create: if isApproved() && isValidId(projectId) &&
                        incoming().keys().hasAll(['chapterId', 'ownerUid', 'ownerName', 'title', 'summary', 'techStack', 'status', 'featured', 'createdAt', 'updatedAt']) &&
                        incoming().keys().hasOnly(['chapterId', 'ownerUid', 'ownerName', 'title', 'summary', 'techStack', 'repoUrl', 'demoUrl', 'status', 'featured', 'createdAt', 'updatedAt']) &&
                        isValidMemberProject(incoming()) && (
@@ -393,7 +436,7 @@ service cloud.firestore {
                          (incoming().ownerUid == request.auth.uid && incoming().featured == false)
                        );
 
-      allow update: if isSignedIn() && isValidId(projectId) &&
+      allow update: if isApproved() && isValidId(projectId) &&
                        isValidMemberProject(incoming()) &&
                        incoming().chapterId == existing().chapterId &&
                        incoming().ownerUid == existing().ownerUid &&
@@ -406,15 +449,15 @@ service cloud.firestore {
                          ]))
                        );
 
-      allow delete: if isSignedIn() && isValidId(projectId) && (existing().ownerUid == request.auth.uid || isAdmin());
+      allow delete: if isApproved() && isValidId(projectId) && (existing().ownerUid == request.auth.uid || isAdmin());
     }
 
     // ------------------------------------------------------------------
     // /resources/{resourceId}
     // ------------------------------------------------------------------
     match /resources/{resourceId} {
-      allow get: if isSignedIn() && isValidId(resourceId) && (existing().chapterId == 'bvimr' || isAdmin());
-      allow list: if isSignedIn() && (resource.data.chapterId == 'bvimr' || isAdmin());
+      allow get: if isApproved() && isValidId(resourceId) && (existing().chapterId == 'bvimr' || isAdmin());
+      allow list: if isApproved() && (resource.data.chapterId == 'bvimr' || isAdmin());
 
       allow create: if isAdmin() && isValidId(resourceId) &&
                        incoming().keys().hasAll(['chapterId', 'title', 'category', 'url', 'summary', 'updatedByUid', 'createdAt', 'updatedAt']) &&

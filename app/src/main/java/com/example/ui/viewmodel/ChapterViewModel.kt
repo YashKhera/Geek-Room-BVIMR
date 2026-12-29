@@ -19,11 +19,14 @@ import com.example.data.MeetingType
 import com.example.data.MemberContact
 import com.example.data.MemberProfile
 import com.example.data.MemberProject
+import com.example.data.MemberReview
 import com.example.data.MemberStatus
 import com.example.data.MemberTier
 import com.example.data.ProjectStatus
 import com.example.data.ResourceCategory
+import com.example.data.OwnProfile
 import com.example.data.UiState
+import com.example.data.buildMemberReview
 import com.example.data.friendlyFirestoreMessage
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -39,6 +42,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -57,6 +61,25 @@ data class ChapterDashboardStats(
     val shippedProjectsCount: Int = 0,
     val totalProjectsCount: Int = 0
 )
+
+/** Firestore reports listener errors wrapped in a CancellationException; those are not cancellations. */
+private fun Throwable.isPlainCancellation(): Boolean =
+    this is CancellationException && generateSequence<Throwable>(this) { it.cause }.none { it is FirebaseFirestoreException }
+
+/** Whether the signed-in user may use the app yet. */
+sealed interface AccessState {
+    data object Loading : AccessState
+    data object Approved : AccessState
+    data object Pending : AccessState
+    data object Removed : AccessState
+    data class Error(val message: String) : AccessState
+}
+
+private sealed interface ProfileSetup {
+    data object Running : ProfileSetup
+    data object Done : ProfileSetup
+    data class Failed(val message: String) : ProfileSetup
+}
 
 data class FeedbackMessage(
     val text: String,
@@ -83,20 +106,46 @@ class ChapterViewModel(
         _isDarkTheme.value = !_isDarkTheme.value
     }
 
-    init {
-        if (firebaseUser != null) {
-            viewModelScope.launch {
-                repository.ensureMemberProfile(firebaseUser).onFailure { error ->
-                    _feedback.tryEmit(
-                        FeedbackMessage(
-                            friendlyFirestoreMessage(error, "Could not initialize profile."),
-                            isError = true
-                        )
-                    )
+    private val profileSetup = MutableStateFlow<ProfileSetup>(ProfileSetup.Running)
+
+    fun setUpProfile() {
+        val user = firebaseUser ?: return
+        profileSetup.value = ProfileSetup.Running
+        viewModelScope.launch {
+            repository.ensureMemberProfile(user)
+                .onSuccess { profileSetup.value = ProfileSetup.Done }
+                .onFailure { error ->
+                    profileSetup.value =
+                        ProfileSetup.Failed(friendlyFirestoreMessage(error, "Could not set up your profile."))
                 }
-            }
         }
     }
+
+    val accessState: StateFlow<AccessState> = combine(
+        repository.observeAdminDoc(currentUserId),
+        repository.observeOwnProfile(currentUserId).catch { error ->
+            if (error.isPlainCancellation()) throw error
+            emit(OwnProfile(null, hasPendingWrites = false))
+        },
+        profileSetup
+    ) { admin, own, setup ->
+        // A profile this device has only just written may still be rejected by the server.
+        val profile = own.profile?.takeIf { !own.hasPendingWrites || setup is ProfileSetup.Done }
+        when {
+            admin -> AccessState.Approved
+            profile != null -> when {
+                profile.statusEnum.hasAccess -> AccessState.Approved
+                profile.statusEnum == MemberStatus.REMOVED -> AccessState.Removed
+                else -> AccessState.Pending
+            }
+            setup is ProfileSetup.Failed -> AccessState.Error(setup.message)
+            else -> AccessState.Loading
+        }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
+        initialValue = AccessState.Loading
+    )
 
     val isAdmin: StateFlow<Boolean> = repository.observeAdminDoc(currentUserId)
         .catch { error ->
@@ -112,8 +161,19 @@ class ChapterViewModel(
             initialValue = false
         )
 
-    val membersState: StateFlow<UiState<List<MemberProfile>>> =
+    /** Includes pending and removed people; screens should use [membersState]. */
+    private val allMembersState: StateFlow<UiState<List<MemberProfile>>> =
         repository.observeMembers(currentUserId).asUiState("members")
+
+    val membersState: StateFlow<UiState<List<MemberProfile>>> = allMembersState
+        .map { state ->
+            if (state is UiState.Success) UiState.Success(state.data.filter { it.statusEnum.hasAccess }) else state
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
+            initialValue = UiState.Loading
+        )
 
     val ownContact: StateFlow<MemberContact?> =
         repository.observeOwnContact(currentUserId)
@@ -149,6 +209,30 @@ class ChapterViewModel(
             initialValue = emptyMap()
         )
 
+    /** Check-in codes by meeting ID. Always empty for non-admins, who may not read them. */
+    val meetingCodes: StateFlow<Map<String, String>> = isAdmin
+        .flatMapLatest { admin ->
+            if (!admin) flowOf(emptyMap())
+            else repository.observeMeetingCodesForAdmin(currentUserId)
+                .catch { error ->
+                    if (error.isPlainCancellation()) throw error
+                    emit(emptyMap())
+                }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
+            initialValue = emptyMap()
+        )
+
+    val memberReview: StateFlow<MemberReview> = combine(allMembersState, adminContactsMap) { state, contacts ->
+        buildMemberReview((state as? UiState.Success)?.data.orEmpty(), contacts)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
+        initialValue = MemberReview()
+    )
+
     val meetingsState: StateFlow<UiState<List<Meeting>>> =
         repository.observeMeetings(currentUserId).asUiState("meetings")
 
@@ -167,7 +251,7 @@ class ChapterViewModel(
     val resourcesState: StateFlow<UiState<List<ChapterResource>>> =
         repository.observeResources(currentUserId).asUiState("resources")
 
-    val currentMember: StateFlow<MemberProfile?> = membersState
+    val currentMember: StateFlow<MemberProfile?> = allMembersState
         .map { state ->
             (state as? UiState.Success)?.data?.firstOrNull { it.id == currentUserId || it.userId == currentUserId }
         }
@@ -223,6 +307,15 @@ class ChapterViewModel(
         started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
         initialValue = ChapterDashboardStats()
     )
+
+    // Kept below the flows it uses: property initialisers run top to bottom.
+    init {
+        setUpProfile()
+        viewModelScope.launch {
+            isAdmin.first { it }
+            repository.moveLegacyMeetingCodes()
+        }
+    }
 
     private fun <T> Flow<T>.asUiState(label: String): StateFlow<UiState<T>> =
         this.map<T, UiState<T>> { UiState.Success(it) }
@@ -312,8 +405,18 @@ class ChapterViewModel(
         }
     }
 
-    fun deleteMember(memberId: String) = launchMutation("Member removed from roster.") {
-        repository.deleteMember(memberId)
+    fun removeMember(memberId: String) = launchMutation("Member removed.") {
+        repository.removeMember(memberId)
+    }
+
+    /** Approves a join request or restores a removed member, linking a roster entry if given. */
+    fun approveMember(memberId: String, rosterId: String? = null) = launchMutation("Member approved!") {
+        if (rosterId == null) repository.approveMember(memberId)
+        else repository.linkRosterEntry(rosterId, memberId)
+    }
+
+    fun linkRosterEntry(rosterId: String, memberId: String) = launchMutation("Profiles linked!") {
+        repository.linkRosterEntry(rosterId, memberId)
     }
 
     fun saveMeeting(
